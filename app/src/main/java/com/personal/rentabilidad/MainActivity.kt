@@ -1,0 +1,219 @@
+package com.personal.rentabilidad
+
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.TextUtils
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var configManager: ConfigManager
+
+    private lateinit var etMinPesosKm: EditText
+    private lateinit var etMinPesosHora: EditText
+    private lateinit var etCostoKm: EditText
+    private lateinit var etDuracionOverlay: EditText
+    private lateinit var cbDebugMode: CheckBox
+
+    private lateinit var tvEstadoOverlay: TextView
+    private lateinit var tvEstadoAccesibilidad: TextView
+    private lateinit var tvDebugOutput: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        configManager = ConfigManager(this)
+
+        etMinPesosKm = findViewById(R.id.etMinPesosKm)
+        etMinPesosHora = findViewById(R.id.etMinPesosHora)
+        etCostoKm = findViewById(R.id.etCostoKm)
+        etDuracionOverlay = findViewById(R.id.etDuracionOverlay)
+        cbDebugMode = findViewById(R.id.cbDebugMode)
+
+        tvEstadoOverlay = findViewById(R.id.tvEstadoOverlay)
+        tvEstadoAccesibilidad = findViewById(R.id.tvEstadoAccesibilidad)
+        tvDebugOutput = findViewById(R.id.tvDebugOutput)
+
+        loadConfigToUi()
+
+        findViewById<Button>(R.id.btnGuardar).setOnClickListener {
+            saveConfigFromUi()
+        }
+
+        findViewById<Button>(R.id.btnPermisoOverlay).setOnClickListener {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        }
+
+        findViewById<Button>(R.id.btnPermisoAccesibilidad).setOnClickListener {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            startActivity(intent)
+        }
+
+        findViewById<Button>(R.id.btnProbarOverlay).setOnClickListener {
+            testOverlayCard()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updatePermissionIndicators()
+        updateDebugPanel()
+    }
+
+    private fun loadConfigToUi() {
+        etMinPesosKm.setText(formatNumberInput(configManager.minPesosKm))
+        etMinPesosHora.setText(formatNumberInput(configManager.minPesosHora))
+        etCostoKm.setText(formatNumberInput(configManager.costoKm))
+        etDuracionOverlay.setText(configManager.duracionOverlaySeg.toString())
+        cbDebugMode.isChecked = configManager.debugMode
+    }
+
+    private fun saveConfigFromUi(): Boolean {
+        val minKm = etMinPesosKm.text.toString().replace(",", ".").toFloatOrNull()
+        val minHora = etMinPesosHora.text.toString().replace(",", ".").toFloatOrNull()
+        val costoKm = etCostoKm.text.toString().replace(",", ".").toFloatOrNull()
+        val duracion = etDuracionOverlay.text.toString().toIntOrNull()
+
+        if (minKm == null || minKm <= 0f ||
+            minHora == null || minHora <= 0f ||
+            costoKm == null || costoKm < 0f ||
+            duracion == null || duracion <= 0
+        ) {
+            Toast.makeText(
+                this,
+                "Por favor ingresa valores numéricos válidos mayores a 0.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return false
+        }
+
+        configManager.saveAll(
+            minPesosKm = minKm,
+            minPesosHora = minHora,
+            costoKm = costoKm,
+            duracionOverlaySeg = duracion,
+            debugMode = cbDebugMode.isChecked
+        )
+
+        updateDebugPanel()
+        Toast.makeText(this, "Configuración guardada", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    private fun updatePermissionIndicators() {
+        val overlayEnabled = Settings.canDrawOverlays(this)
+        if (overlayEnabled) {
+            tvEstadoOverlay.text = "Superposición: ACTIVO"
+            tvEstadoOverlay.setTextColor(Color.parseColor("#1B5E20"))
+        } else {
+            tvEstadoOverlay.text = "Superposición: INACTIVO"
+            tvEstadoOverlay.setTextColor(Color.parseColor("#B71C1C"))
+        }
+
+        val a11yEnabled = isAccessibilityServiceEnabled()
+        if (a11yEnabled) {
+            tvEstadoAccesibilidad.text = "Accesibilidad: ACTIVO"
+            tvEstadoAccesibilidad.setTextColor(Color.parseColor("#1B5E20"))
+        } else {
+            tvEstadoAccesibilidad.text = "Accesibilidad: INACTIVO"
+            tvEstadoAccesibilidad.setTextColor(Color.parseColor("#B71C1C"))
+        }
+    }
+
+    private fun updateDebugPanel() {
+        if (configManager.debugMode) {
+            val info = configManager.lastDebugInfo
+            tvDebugOutput.visibility = View.VISIBLE
+            tvDebugOutput.text = if (info.isBlank()) {
+                "Modo Debug activo. Aún no se han capturado textos de Uber/DiDi."
+            } else {
+                "Última captura:\n$info"
+            }
+        } else {
+            tvDebugOutput.visibility = View.GONE
+        }
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+
+        val expectedFull = "$packageName/${TripAccessibilityService::class.java.name}"
+        val expectedShort = "$packageName/.${TripAccessibilityService::class.java.simpleName}"
+
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        while (splitter.hasNext()) {
+            val service = splitter.next()
+            if (service.equals(expectedFull, ignoreCase = true) ||
+                service.equals(expectedShort, ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun testOverlayCard() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(
+                this,
+                "Activa primero el permiso de Superposición sobre apps.",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+            return
+        }
+
+        saveConfigFromUi()
+
+        // Simulación de un viaje de $4.850, 5.2 km totales y 16 min totales
+        val simulatedResult = ProfitCalculator.calculate(
+            tarifa = 4850f,
+            kmTotales = 5.2f,
+            minutosTotales = 16f,
+            config = configManager
+        )
+
+        val intent = Intent(this, OverlayService::class.java).apply {
+            putExtra(OverlayService.EXTRA_TARIFA, simulatedResult.tarifa)
+            putExtra(OverlayService.EXTRA_KM_TOTALES, simulatedResult.kmTotales)
+            putExtra(OverlayService.EXTRA_MINUTOS_TOTALES, simulatedResult.minutosTotales)
+            putExtra(OverlayService.EXTRA_GANANCIA_NETA, simulatedResult.gananciaNeta)
+            putExtra(OverlayService.EXTRA_PESOS_KM, simulatedResult.pesosPorKmNeto)
+            putExtra(OverlayService.EXTRA_PESOS_HORA, simulatedResult.pesosPorHoraNeto)
+            putExtra(OverlayService.EXTRA_STATUS, simulatedResult.status.name)
+        }
+
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun formatNumberInput(value: Float): String {
+        return if (value % 1f == 0f) {
+            value.toInt().toString()
+        } else {
+            value.toString()
+        }
+    }
+}

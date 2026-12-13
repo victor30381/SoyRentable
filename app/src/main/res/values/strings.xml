@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SoyRentable</string>
+    <string name="accessibility_service_label">SoyRentable - Detector de Viajes</string>
+    <string name="accessibility_service_description">Analiza las tarjetas de solicitud de viaje en Uber Driver y DiDi Conductor para calcular la rentabilidad en tiempo real.</string>
+</resources>
