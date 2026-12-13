@@ -126,8 +126,19 @@ data class ParsedTripData(
  */
 object TripTextParser {
 
-    private val FARE_REGEX = Regex(
-        """(?:AR?S?\s*)?\$\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+    // Soporta "$ 4.500", "AR$ 4.500", "ARS 4.500", "$4500,50" y "4.500 ARS" / "4.500,00ARS"
+    private val FARE_PREFIX_REGEX = Regex(
+        """(?<!\+)(?:AR?S?\s*)?\$\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val FARE_SUFFIX_REGEX = Regex(
+        """(?<!\+)\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*ARS\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val FARE_ARS_PREFIX_REGEX = Regex(
+        """(?<!\+)\bARS\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -136,8 +147,13 @@ object TripTextParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val METERS_REGEX = Regex(
+        """(\d+)\s*m\b(?!in)""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val MIN_REGEX = Regex(
-        """(\d+(?:[.,]\d+)?)\s*(?:min(?:s|uto(?:s)?)?)\b""",
+        """(?<!-)(\d+(?:[.,]\d+)?)\s*(?:min(?:s|uto(?:s)?)?)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -149,9 +165,11 @@ object TripTextParser {
         var foundMin = false
 
         for (text in texts) {
-            FARE_REGEX.findAll(text).forEach { match ->
-                parseMoneyAmount(match.groupValues[1])?.let { amount ->
-                    if (amount > 0f) fares.add(amount)
+            listOf(FARE_PREFIX_REGEX, FARE_SUFFIX_REGEX, FARE_ARS_PREFIX_REGEX).forEach { regex ->
+                regex.findAll(text).forEach { match ->
+                    parseMoneyAmount(match.groupValues[1])?.let { amount ->
+                        if (amount > 0f) fares.add(amount)
+                    }
                 }
             }
 
@@ -159,6 +177,15 @@ object TripTextParser {
                 parseDecimalNumber(match.groupValues[1])?.let { km ->
                     if (km > 0f) {
                         totalKm += km
+                        foundKm = true
+                    }
+                }
+            }
+
+            METERS_REGEX.findAll(text).forEach { match ->
+                match.groupValues[1].toFloatOrNull()?.let { meters ->
+                    if (meters > 0f) {
+                        totalKm += (meters / 1000f)
                         foundKm = true
                     }
                 }
