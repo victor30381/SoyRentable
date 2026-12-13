@@ -181,14 +181,14 @@ class MainActivity : AppCompatActivity() {
 
         if (active) {
             btnToggleServicio.setBackgroundResource(R.drawable.bg_play_toggle_active)
-            btnToggleServicio.setImageResource(android.R.drawable.ic_media_pause)
+            btnToggleServicio.setImageResource(android.R.drawable.ic_media_play)
             btnToggleServicio.setColorFilter(Color.WHITE)
             tvServicioEstado.text = "SoyRentable ACTIVO"
             tvServicioEstado.setTextColor(Color.parseColor("#1B5E20"))
             tvServicioDetalle.text = "Detectando ofertas. Toca para pausar."
         } else {
             btnToggleServicio.setBackgroundResource(R.drawable.bg_play_toggle_inactive)
-            btnToggleServicio.setImageResource(android.R.drawable.ic_media_play)
+            btnToggleServicio.setImageResource(R.drawable.ic_cruz_blanca)
             btnToggleServicio.setColorFilter(Color.WHITE)
             tvServicioEstado.text = "SoyRentable PAUSADO"
             tvServicioEstado.setTextColor(Color.parseColor("#C62828"))

@@ -45,7 +45,7 @@ android {
         // El versionCode tiene que subir en cada entrega. En CI se usa el número
         // de corrida (+1) para que nunca se repita ni baje.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 2
-        versionName = "1.3.0"
+        versionName = "1.4.0"
     }
 
     signingConfigs {
