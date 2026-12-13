@@ -27,8 +27,31 @@ jobs:
         with:
           gradle-version: '8.5'
 
+      - name: Restaurar la clave de firma estable
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::Falta el secret KEYSTORE_BASE64. El APK saldrá con una clave debug autogenerada y NO servirá como actualización."
+            exit 0
+          fi
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/soyrentable.p12
+          ls -l keystore/soyrentable.p12
+
       - name: Compilar APK Debug y Release
+        env:
+          SOYRENTABLE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle assembleDebug assembleRelease --stacktrace
+
+      - name: Verificar la firma del APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          echo "--- debug ---"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          echo "--- release ---"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk || true
 
       - name: Subir APK Debug como artefacto
         uses: actions/upload-artifact@v4
@@ -37,7 +60,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Subir APK Release (sin firmar) como artefacto
+      - name: Subir APK Release como artefacto
         uses: actions/upload-artifact@v4
         with:
           name: SoyRentable-release-apk

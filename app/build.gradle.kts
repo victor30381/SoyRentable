@@ -1,7 +1,37 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// ---------------------------------------------------------------------------
+// Firma estable
+//
+// Android sólo instala un APK encima del que ya está instalado si ambos están
+// firmados con la MISMA clave. Si la clave cambia, el instalador responde
+// "Aplicación no instalada". Por eso la firma ya no puede ser la clave debug
+// que genera cada corrida de CI: tiene que ser siempre ésta.
+//
+// La clave NO vive en el repo (el repo es público). Se arma así:
+//   - CI (GitHub Actions): secret KEYSTORE_BASE64   -> keystore/soyrentable.p12
+//                          secret KEYSTORE_PASSWORD -> SOYRENTABLE_KEYSTORE_PASSWORD
+//   - Local: keystore/soyrentable.p12 + en local.properties la línea
+//            soyrentable.keystore.password=...
+// ---------------------------------------------------------------------------
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+val stableKeystore = rootProject.file("keystore/soyrentable.p12")
+val stablePassword = System.getenv("SOYRENTABLE_KEYSTORE_PASSWORD")
+    ?: localProps.getProperty("soyrentable.keystore.password")
+    ?: ""
+val stableAlias = System.getenv("SOYRENTABLE_KEY_ALIAS")
+    ?: localProps.getProperty("soyrentable.key.alias")
+    ?: "soyrentable"
+val hasStableKey = stableKeystore.isFile && stableKeystore.length() > 0 && stablePassword.isNotBlank()
 
 android {
     namespace = "com.personal.rentabilidad"
@@ -11,20 +41,37 @@ android {
         applicationId = "com.personal.rentabilidad"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+
+        // El versionCode tiene que subir en cada entrega. En CI se usa el número
+        // de corrida (+1) para que nunca se repita ni baje.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 2
+        versionName = "1.1.0"
+    }
+
+    signingConfigs {
+        if (hasStableKey) {
+            create("stable") {
+                storeFile = stableKeystore
+                storeType = "PKCS12"
+                storePassword = stablePassword
+                keyAlias = stableAlias
+                keyPassword = stablePassword
+            }
+        }
     }
 
     buildTypes {
-        release {
+        getByName("debug") {
+            isMinifyEnabled = false
+            if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
+        }
+        getByName("release") {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-        debug {
-            isMinifyEnabled = false
+            if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
         }
     }
 
@@ -36,6 +83,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+if (!hasStableKey) {
+    logger.warn(
+        "AVISO: falta la clave de firma estable (keystore/soyrentable.p12 + " +
+        "SOYRENTABLE_KEYSTORE_PASSWORD). El APK se firmará con la clave debug " +
+        "autogenerada y NO podrá instalarse como actualización."
+    )
 }
 
 dependencies {
