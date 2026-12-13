@@ -33,25 +33,56 @@ class TripAccessibilityService : AccessibilityService() {
             return
         }
 
-        val rootNode = rootInActiveWindow ?: return
-        val extractedTexts = mutableListOf<String>()
+        // Se leen TODAS las ventanas de Uber/DiDi (no solo la ventana activa),
+        // porque la tarjeta de oferta a veces se dibuja en una ventana aparte.
+        val windowsTexts = collectTextsPerWindow()
+        if (windowsTexts.isEmpty()) return
 
-        try {
-            collectVisibleTexts(rootNode, extractedTexts)
-        } finally {
-            @Suppress("DEPRECATION")
-            rootNode.recycle()
-        }
-
-        if (extractedTexts.isEmpty()) return
+        val allTexts = windowsTexts.flatMap { it.second }
+        if (allTexts.isEmpty()) return
 
         if (configManager.debugMode) {
-            val joined = extractedTexts.joinToString(" | ")
+            val joined = allTexts.joinToString(" | ")
             Log.d(TAG, "Textos extraídos (${event.packageName}): $joined")
             configManager.lastDebugInfo = "[${event.packageName}] $joined"
         }
 
-        val parsedTrip = TripTextParser.parse(extractedTexts) ?: return
+        var parsed: Pair<String, ParsedTripData>? = null
+        var offerDebug: String? = null
+
+        for ((pkg, texts) in windowsTexts) {
+            val hasDistance = texts.any { TripTextParser.containsDistance(it) }
+            var trip = TripTextParser.parse(texts)
+
+            // Si el monto y el "ARS" vienen en nodos separados, unirlos con
+            // espacio permite detectarlos como "2.505 ARS".
+            if (trip == null && hasDistance) {
+                trip = TripTextParser.parse(listOf(texts.joinToString(" ")))
+            }
+
+            val joined = texts.joinToString(" | ")
+
+            if (offerDebug == null && hasDistance) {
+                val summary = if (trip == null) {
+                    "SIN PARSEAR (falta tarifa, km o minutos)"
+                } else {
+                    "tarifa=${trip.tarifa} km=${trip.kmTotales} " +
+                        "min=${trip.minutosTotales} recogida=${trip.kmRecogida}"
+                }
+                offerDebug = "[$pkg] $summary\n$joined"
+            }
+
+            if (parsed == null && trip != null) {
+                parsed = pkg to trip
+            }
+        }
+
+        // Esta captura se conserva aunque después la app vuelva al inicio.
+        if (configManager.debugMode && offerDebug != null) {
+            configManager.lastOfferDebugInfo = offerDebug
+        }
+
+        val parsedTrip = parsed?.second ?: return
 
         val now = System.currentTimeMillis()
         if (now - lastTriggerTimeMs < COOLDOWN_MS) {
@@ -91,6 +122,62 @@ class TripAccessibilityService : AccessibilityService() {
         Log.w(TAG, "Servicio de accesibilidad interrumpido")
     }
 
+    /**
+     * Junta los textos de cada ventana de Uber/DiDi por separado. Así la
+     * tarjeta de oferta no se mezcla con los textos de la pantalla de fondo.
+     * La ventana activa se procesa primero.
+     */
+    private fun collectTextsPerWindow(): List<Pair<String, List<String>>> {
+        val result = mutableListOf<Pair<String, List<String>>>()
+        val windowList = runCatching { windows }.getOrNull().orEmpty()
+        val ordered = windowList.sortedByDescending {
+            if (it.isActive || it.isFocused) 1 else 0
+        }
+
+        for (window in ordered) {
+            try {
+                val root = window.root ?: continue
+                try {
+                    val pkg = root.packageName?.toString().orEmpty()
+                    if (!isRideApp(pkg)) continue
+
+                    val texts = mutableListOf<String>()
+                    collectVisibleTexts(root, texts)
+                    if (texts.isNotEmpty()) {
+                        result.add(pkg to texts)
+                    }
+                } finally {
+                    @Suppress("DEPRECATION")
+                    root.recycle()
+                }
+            } finally {
+                @Suppress("DEPRECATION")
+                window.recycle()
+            }
+        }
+
+        // Respaldo por si el sistema no devuelve la lista de ventanas.
+        if (result.isEmpty()) {
+            val root = rootInActiveWindow ?: return result
+            try {
+                val pkg = root.packageName?.toString().orEmpty()
+                if (isRideApp(pkg)) {
+                    val texts = mutableListOf<String>()
+                    collectVisibleTexts(root, texts)
+                    if (texts.isNotEmpty()) result.add(pkg to texts)
+                }
+            } finally {
+                @Suppress("DEPRECATION")
+                root.recycle()
+            }
+        }
+
+        return result
+    }
+
+    private fun isRideApp(pkg: String): Boolean =
+        pkg == UBER_PACKAGE || pkg == DIDI_PACKAGE
+
     private fun collectVisibleTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
         if (!node.isVisibleToUser) return
 
@@ -115,6 +202,8 @@ class TripAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "SoyRentableA11y"
         private const val COOLDOWN_MS = 4000L
+        private const val UBER_PACKAGE = "com.ubercab.driver"
+        private const val DIDI_PACKAGE = "com.didiglobal.driver"
     }
 }
 
@@ -130,36 +219,46 @@ data class ParsedTripData(
  */
 object TripTextParser {
 
-    // Soporta "$ 4.500", "AR$ 4.500", "ARS 4.500", "$4500,50" y "4.500 ARS" / "4.500,00ARS"
+    // Monto con separadores de miles y/o decimales (4.500, 4.500,50, 4500,50)
+    private const val AMOUNT =
+        """[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?"""
+
+    // Soporta "$ 4.500", "AR$ 4.500", "ARS 4.500", "$4500,50",
+    // "4.500 ARS", "4.500,00ARS" y también "+2.505 ARS" (oferta/ganancia).
     private val FARE_PREFIX_REGEX = Regex(
-        """(?<!\+)(?:AR?S?\s*)?\$\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        """(?<![\d.,])(?:AR?S?\s*)?\$\s*($AMOUNT)(?![\d])""",
         RegexOption.IGNORE_CASE
     )
 
     private val FARE_SUFFIX_REGEX = Regex(
-        """(?<!\+)\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*ARS\b""",
+        """(?<![\d.,])($AMOUNT)\s*ARS\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val FARE_ARS_PREFIX_REGEX = Regex(
-        """(?<!\+)\bARS\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        """\bARS\s*($AMOUNT)(?![\d])""",
         RegexOption.IGNORE_CASE
     )
 
     private val KM_REGEX = Regex(
-        """(\d+(?:[.,]\d+)?)\s*km\b""",
+        """(?<![\d.,])(\d+(?:[.,]\d+)?)\s*km\b(?!\s*/)""",
         RegexOption.IGNORE_CASE
     )
 
     private val METERS_REGEX = Regex(
-        """(\d+)\s*m\b(?!in)""",
+        """(?<![\d.,])(\d+)\s*(?:mts?|metros?|m)\b(?!in)""",
         RegexOption.IGNORE_CASE
     )
 
+    // Acepta "15 min", "2,5 min" y rangos como "1-3 min" (toma el valor mayor).
     private val MIN_REGEX = Regex(
-        """(?<!-)(\d+(?:[.,]\d+)?)\s*(?:min(?:s|uto(?:s)?)?)\b""",
+        """(?<![\d.,])(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*(?:min(?:s|uto(?:s)?)?)\b""",
         RegexOption.IGNORE_CASE
     )
+
+    /** Indica si un texto contiene una distancia (km o metros). */
+    internal fun containsDistance(text: String): Boolean =
+        KM_REGEX.containsMatchIn(text) || METERS_REGEX.containsMatchIn(text)
 
     fun parse(texts: List<String>): ParsedTripData? {
         val fares = mutableListOf<Float>()
@@ -193,7 +292,11 @@ object TripTextParser {
             }
 
             MIN_REGEX.findAll(text).forEach { match ->
-                parseDecimalNumber(match.groupValues[1])?.let { mins ->
+                // En un rango "1-3 min" se toma el extremo mayor (3).
+                val raw = match.groupValues.getOrNull(2)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: match.groupValues[1]
+                parseDecimalNumber(raw)?.let { mins ->
                     if (mins > 0f) {
                         totalMin += mins
                         foundMin = true

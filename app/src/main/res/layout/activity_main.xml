@@ -393,7 +393,22 @@
                 android:background="@drawable/bg_card"
                 android:padding="12dp"
                 android:textColor="#455A64"
+                android:textIsSelectable="true"
                 android:textSize="11sp"
+                android:visibility="gone" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnCompartirDebug"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_soft"
+                android:stateListAnimator="@null"
+                android:text="Compartir captura de depuración"
+                android:textAllCaps="false"
+                android:textColor="#1B5E20"
+                android:textSize="13sp"
+                android:textStyle="bold"
                 android:visibility="gone" />
 
         </LinearLayout>

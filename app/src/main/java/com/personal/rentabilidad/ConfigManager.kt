@@ -39,6 +39,15 @@ class ConfigManager(context: Context) {
         get() = prefs.getString(KEY_LAST_DEBUG_INFO, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_DEBUG_INFO, value).apply()
 
+    /**
+     * Última captura que contenía una distancia (km/m). Sirve para conservar
+     * el texto de la tarjeta de oferta aunque después Uber/DiDi vuelva a su
+     * pantalla de inicio y sobrescriba [lastDebugInfo].
+     */
+    var lastOfferDebugInfo: String
+        get() = prefs.getString(KEY_LAST_OFFER_DEBUG_INFO, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_OFFER_DEBUG_INFO, value).apply()
+
     fun saveAll(
         minPesosKm: Float,
         minPesosHora: Float,
@@ -67,6 +76,7 @@ class ConfigManager(context: Context) {
         const val KEY_MAX_KM_RECOGIDA = "max_km_recogida"
         const val KEY_DEBUG_MODE = "debug_mode"
         const val KEY_LAST_DEBUG_INFO = "last_debug_info"
+        const val KEY_LAST_OFFER_DEBUG_INFO = "last_offer_debug_info"
 
         const val DEFAULT_MIN_PESOS_KM = 800f
         const val DEFAULT_MIN_PESOS_HORA = 12000f

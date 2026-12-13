@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEstadoOverlay: TextView
     private lateinit var tvEstadoAccesibilidad: TextView
     private lateinit var tvDebugOutput: TextView
+    private lateinit var btnCompartirDebug: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
         tvEstadoOverlay = findViewById(R.id.tvEstadoOverlay)
         tvEstadoAccesibilidad = findViewById(R.id.tvEstadoAccesibilidad)
         tvDebugOutput = findViewById(R.id.tvDebugOutput)
+        btnCompartirDebug = findViewById(R.id.btnCompartirDebug)
 
         loadConfigToUi()
 
@@ -68,6 +70,10 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnProbarOverlay).setOnClickListener {
             testOverlayCard()
+        }
+
+        btnCompartirDebug.setOnClickListener {
+            shareDebugInfo()
         }
     }
 
@@ -148,15 +154,42 @@ class MainActivity : AppCompatActivity() {
     private fun updateDebugPanel() {
         if (configManager.debugMode) {
             val info = configManager.lastDebugInfo
-            tvDebugOutput.visibility = View.VISIBLE
-            tvDebugOutput.text = if (info.isBlank()) {
-                "Modo Debug activo. Aún no se han capturado textos de Uber/DiDi."
-            } else {
-                "Última captura:\n$info"
+            val offerInfo = configManager.lastOfferDebugInfo
+
+            val text = buildString {
+                append("Última captura:\n")
+                append(
+                    if (info.isBlank()) {
+                        "Aún no se han capturado textos de Uber/DiDi."
+                    } else {
+                        info
+                    }
+                )
+                if (offerInfo.isNotBlank()) {
+                    append("\n\nÚltima captura con distancia (oferta):\n")
+                    append(offerInfo)
+                }
             }
+
+            tvDebugOutput.text = text
+            tvDebugOutput.visibility = View.VISIBLE
+            btnCompartirDebug.visibility = View.VISIBLE
         } else {
             tvDebugOutput.visibility = View.GONE
+            btnCompartirDebug.visibility = View.GONE
         }
+    }
+
+    private fun shareDebugInfo() {
+        val text = tvDebugOutput.text.toString()
+        if (text.isBlank()) return
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "SoyRentable - captura de depuración")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(sendIntent, "Compartir captura"))
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
