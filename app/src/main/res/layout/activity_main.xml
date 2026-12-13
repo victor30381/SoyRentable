@@ -62,6 +62,54 @@
             android:orientation="vertical"
             android:paddingHorizontal="16dp">
 
+            <!-- Interruptor general: activo / pausado -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/bg_card"
+                android:elevation="3dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageButton
+                    android:id="@+id/btnToggleServicio"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/bg_play_toggle_active"
+                    android:contentDescription="Activar o pausar SoyRentable"
+                    android:scaleType="centerInside"
+                    android:src="@android:drawable/ic_media_pause"
+                    android:tint="#FFFFFF" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvServicioEstado"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="SoyRentable ACTIVO"
+                        android:textColor="#1B5E20"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvServicioDetalle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Detectando ofertas. Toca para pausar."
+                        android:textColor="#607366"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- Tarjeta de Parámetros -->
             <LinearLayout
                 android:layout_width="match_parent"

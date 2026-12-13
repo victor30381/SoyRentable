@@ -14,17 +14,17 @@ import androidx.core.content.ContextCompat
  */
 class TripAccessibilityService : AccessibilityService() {
 
-    private lateinit var configManager: ConfigManager
+    private val configManager: ConfigManager by lazy { ConfigManager(this) }
     private var lastTriggerTimeMs: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        configManager = ConfigManager(this)
         Log.i(TAG, "Servicio de accesibilidad SoyRentable conectado")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (!configManager.detectorEnabled) return
 
         val eventType = event.eventType
         if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&

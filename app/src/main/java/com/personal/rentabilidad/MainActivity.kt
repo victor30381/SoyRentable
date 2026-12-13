@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -31,6 +32,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDebugOutput: TextView
     private lateinit var btnCompartirDebug: Button
 
+    private lateinit var btnToggleServicio: ImageButton
+    private lateinit var tvServicioEstado: TextView
+    private lateinit var tvServicioDetalle: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -48,6 +53,10 @@ class MainActivity : AppCompatActivity() {
         tvEstadoAccesibilidad = findViewById(R.id.tvEstadoAccesibilidad)
         tvDebugOutput = findViewById(R.id.tvDebugOutput)
         btnCompartirDebug = findViewById(R.id.btnCompartirDebug)
+
+        btnToggleServicio = findViewById(R.id.btnToggleServicio)
+        tvServicioEstado = findViewById(R.id.tvServicioEstado)
+        tvServicioDetalle = findViewById(R.id.tvServicioDetalle)
 
         loadConfigToUi()
 
@@ -75,11 +84,16 @@ class MainActivity : AppCompatActivity() {
         btnCompartirDebug.setOnClickListener {
             shareDebugInfo()
         }
+
+        btnToggleServicio.setOnClickListener {
+            toggleDetector()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updatePermissionIndicators()
+        refreshToggleState()
         updateDebugPanel()
     }
 
@@ -149,6 +163,77 @@ class MainActivity : AppCompatActivity() {
             tvEstadoAccesibilidad.setTextColor(Color.parseColor("#C62828"))
             tvEstadoAccesibilidad.setBackgroundResource(R.drawable.bg_badge_inactive)
         }
+    }
+
+    /**
+     * Pinta el botón general: verde si realmente puede detectar ofertas
+     * (interruptor + accesibilidad + superposición) y rojo si no.
+     */
+    private fun refreshToggleState() {
+        val a11yEnabled = isAccessibilityServiceEnabled()
+        val overlayEnabled = Settings.canDrawOverlays(this)
+        val active = configManager.detectorEnabled && a11yEnabled && overlayEnabled
+
+        if (active) {
+            btnToggleServicio.setBackgroundResource(R.drawable.bg_play_toggle_active)
+            btnToggleServicio.setImageResource(android.R.drawable.ic_media_pause)
+            btnToggleServicio.setColorFilter(Color.WHITE)
+            tvServicioEstado.text = "SoyRentable ACTIVO"
+            tvServicioEstado.setTextColor(Color.parseColor("#1B5E20"))
+            tvServicioDetalle.text = "Detectando ofertas. Toca para pausar."
+        } else {
+            btnToggleServicio.setBackgroundResource(R.drawable.bg_play_toggle_inactive)
+            btnToggleServicio.setImageResource(android.R.drawable.ic_media_play)
+            btnToggleServicio.setColorFilter(Color.WHITE)
+            tvServicioEstado.text = "SoyRentable PAUSADO"
+            tvServicioEstado.setTextColor(Color.parseColor("#C62828"))
+            tvServicioDetalle.text = when {
+                !configManager.detectorEnabled -> "Toca para activar."
+                !a11yEnabled -> "Falta activar Lectura de pantalla."
+                else -> "Falta el permiso de Ventana Flotante."
+            }
+        }
+    }
+
+    private fun toggleDetector() {
+        val a11yEnabled = isAccessibilityServiceEnabled()
+        val overlayEnabled = Settings.canDrawOverlays(this)
+
+        // Si estaba realmente activo, se pausa.
+        if (configManager.detectorEnabled && a11yEnabled && overlayEnabled) {
+            configManager.detectorEnabled = false
+            Toast.makeText(this, "SoyRentable pausado", Toast.LENGTH_SHORT).show()
+            refreshToggleState()
+            return
+        }
+
+        // Si estaba pausado (o faltaba un permiso), se intenta activar.
+        configManager.detectorEnabled = true
+
+        if (!a11yEnabled) {
+            Toast.makeText(
+                this,
+                "Activá SoyRentable en Accesibilidad para empezar",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } else if (!overlayEnabled) {
+            Toast.makeText(
+                this,
+                "Activá la Ventana Flotante para ver el semáforo",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } else {
+            Toast.makeText(this, "SoyRentable activo", Toast.LENGTH_SHORT).show()
+        }
+
+        refreshToggleState()
     }
 
     private fun updateDebugPanel() {

@@ -35,6 +35,14 @@ class ConfigManager(context: Context) {
         get() = prefs.getBoolean(KEY_DEBUG_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_DEBUG_MODE, value).apply()
 
+    /**
+     * Interruptor general de la app. Si está en false el servicio de
+     * accesibilidad sigue conectado, pero ignora las ofertas.
+     */
+    var detectorEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DETECTOR_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DETECTOR_ENABLED, value).apply()
+
     var lastDebugInfo: String
         get() = prefs.getString(KEY_LAST_DEBUG_INFO, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_DEBUG_INFO, value).apply()
@@ -75,6 +83,7 @@ class ConfigManager(context: Context) {
         const val KEY_DURACION_OVERLAY_SEG = "duracion_overlay_seg"
         const val KEY_MAX_KM_RECOGIDA = "max_km_recogida"
         const val KEY_DEBUG_MODE = "debug_mode"
+        const val KEY_DETECTOR_ENABLED = "detector_enabled"
         const val KEY_LAST_DEBUG_INFO = "last_debug_info"
         const val KEY_LAST_OFFER_DEBUG_INFO = "last_offer_debug_info"
 
