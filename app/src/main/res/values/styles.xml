@@ -1,7 +1,8 @@
 <resources>
-    <style name="Theme.SoyRentable" parent="Theme.AppCompat.Light.DarkActionBar">
+    <style name="Theme.SoyRentable" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="colorPrimary">#1B5E20</item>
-        <item name="colorPrimaryDark">#0D3B12</item>
-        <item name="colorAccent">#2E7D32</item>
+        <item name="colorPrimaryDark">#0D3B1E</item>
+        <item name="colorAccent">#1B5E20</item>
+        <item name="android:statusBarColor">#0D3B1E</item>
     </style>
 </resources>

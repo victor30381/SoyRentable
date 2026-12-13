@@ -124,20 +124,24 @@ class MainActivity : AppCompatActivity() {
     private fun updatePermissionIndicators() {
         val overlayEnabled = Settings.canDrawOverlays(this)
         if (overlayEnabled) {
-            tvEstadoOverlay.text = "Superposición: ACTIVO"
+            tvEstadoOverlay.text = "ACTIVO"
             tvEstadoOverlay.setTextColor(Color.parseColor("#1B5E20"))
+            tvEstadoOverlay.setBackgroundResource(R.drawable.bg_badge_active)
         } else {
-            tvEstadoOverlay.text = "Superposición: INACTIVO"
-            tvEstadoOverlay.setTextColor(Color.parseColor("#B71C1C"))
+            tvEstadoOverlay.text = "INACTIVO"
+            tvEstadoOverlay.setTextColor(Color.parseColor("#C62828"))
+            tvEstadoOverlay.setBackgroundResource(R.drawable.bg_badge_inactive)
         }
 
         val a11yEnabled = isAccessibilityServiceEnabled()
         if (a11yEnabled) {
-            tvEstadoAccesibilidad.text = "Accesibilidad: ACTIVO"
+            tvEstadoAccesibilidad.text = "ACTIVO"
             tvEstadoAccesibilidad.setTextColor(Color.parseColor("#1B5E20"))
+            tvEstadoAccesibilidad.setBackgroundResource(R.drawable.bg_badge_active)
         } else {
-            tvEstadoAccesibilidad.text = "Accesibilidad: INACTIVO"
-            tvEstadoAccesibilidad.setTextColor(Color.parseColor("#B71C1C"))
+            tvEstadoAccesibilidad.text = "INACTIVO"
+            tvEstadoAccesibilidad.setTextColor(Color.parseColor("#C62828"))
+            tvEstadoAccesibilidad.setBackgroundResource(R.drawable.bg_badge_inactive)
         }
     }
 
