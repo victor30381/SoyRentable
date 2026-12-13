@@ -150,11 +150,7 @@ class OverlayService : Service() {
 
         val (bgColor, textColor, label) = when (status) {
             ProfitabilityStatus.VERDE -> Triple(Color.parseColor("#1B5E20"), Color.WHITE, "ACEPTAR")
-            ProfitabilityStatus.ROJO -> Triple(
-                Color.parseColor("#B71C1C"),
-                Color.WHITE,
-                if (excedeRecogida) "RECHAZAR (LEJOS)" else "RECHAZAR"
-            )
+            ProfitabilityStatus.ROJO -> Triple(Color.parseColor("#B71C1C"), Color.WHITE, "RECHAZAR")
         }
 
         val background = GradientDrawable().apply {
