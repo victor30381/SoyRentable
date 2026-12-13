@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleServicio: ImageButton
     private lateinit var tvServicioEstado: TextView
     private lateinit var tvServicioDetalle: TextView
+    private lateinit var tvVersion: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +59,9 @@ class MainActivity : AppCompatActivity() {
         btnToggleServicio = findViewById(R.id.btnToggleServicio)
         tvServicioEstado = findViewById(R.id.tvServicioEstado)
         tvServicioDetalle = findViewById(R.id.tvServicioDetalle)
+        tvVersion = findViewById(R.id.tvVersion)
+
+        updateVersionLabel()
 
         loadConfigToUi()
 
@@ -234,6 +239,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshToggleState()
+    }
+
+    private fun updateVersionLabel() {
+        runCatching {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val code = PackageInfoCompat.getLongVersionCode(info)
+            tvVersion.text = "Versión ${info.versionName} (build $code)"
+        }
     }
 
     private fun updateDebugPanel() {

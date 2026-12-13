@@ -32,8 +32,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::Falta el secret KEYSTORE_BASE64. El APK saldrá con una clave debug autogenerada y NO servirá como actualización."
-            exit 0
+            echo "::error::Falta el secret KEYSTORE_BASE64. Sin la clave estable el APK no se puede instalar como actualización. Agregá KEYSTORE_BASE64 y KEYSTORE_PASSWORD en Settings > Secrets and variables > Actions."
+            exit 1
           fi
           mkdir -p keystore
           printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/soyrentable.p12
@@ -47,11 +47,16 @@ jobs:
       - name: Verificar la firma del APK
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          echo "build-tools: $BT"
-          echo "--- debug ---"
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
-          echo "--- release ---"
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk || true
+          EXPECTED="425a417d764c9b6aa9e6a18f86440f158ccbe9096afad8a390ab2f18d1bb3207"
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
+            echo "--- $apk ---"
+            "$BT/apksigner" verify --print-certs "$apk"
+            CERT=$("$BT/apksigner" verify --print-certs "$apk" | grep 'SHA-256 digest' | head -1 | awk '{print $NF}')
+            if [ "${CERT,,}" != "${EXPECTED,,}" ]; then
+              echo "::error::$apk está firmado con una clave distinta a la estable (cert=$CERT)."
+              exit 1
+            fi
+          done
 
       - name: Subir APK Debug como artefacto
         uses: actions/upload-artifact@v4

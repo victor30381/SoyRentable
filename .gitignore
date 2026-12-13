@@ -10,6 +10,7 @@
 .cxx
 *.jks
 *.keystore
+*.apk
 # Clave de firma de la app: no se versiona (el repo es público).
 keystore/
 *.p12
