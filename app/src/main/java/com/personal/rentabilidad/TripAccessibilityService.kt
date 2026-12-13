@@ -68,7 +68,8 @@ class TripAccessibilityService : AccessibilityService() {
             tarifa = parsedTrip.tarifa,
             kmTotales = parsedTrip.kmTotales,
             minutosTotales = parsedTrip.minutosTotales,
-            config = configManager
+            config = configManager,
+            kmRecogida = parsedTrip.kmRecogida
         )
 
         val intent = Intent(this, OverlayService::class.java).apply {
@@ -79,6 +80,8 @@ class TripAccessibilityService : AccessibilityService() {
             putExtra(OverlayService.EXTRA_PESOS_KM, result.pesosPorKmNeto)
             putExtra(OverlayService.EXTRA_PESOS_HORA, result.pesosPorHoraNeto)
             putExtra(OverlayService.EXTRA_STATUS, result.status.name)
+            putExtra(OverlayService.EXTRA_KM_RECOGIDA, result.kmRecogida ?: -1f)
+            putExtra(OverlayService.EXTRA_EXCEDE_RECOGIDA, result.excedeMaxRecogida)
         }
 
         ContextCompat.startForegroundService(this, intent)
@@ -118,7 +121,8 @@ class TripAccessibilityService : AccessibilityService() {
 data class ParsedTripData(
     val tarifa: Float,
     val kmTotales: Float,
-    val minutosTotales: Float
+    val minutosTotales: Float,
+    val kmRecogida: Float? = null
 )
 
 /**
@@ -159,8 +163,7 @@ object TripTextParser {
 
     fun parse(texts: List<String>): ParsedTripData? {
         val fares = mutableListOf<Float>()
-        var totalKm = 0f
-        var foundKm = false
+        val distancesKm = mutableListOf<Float>()
         var totalMin = 0f
         var foundMin = false
 
@@ -176,8 +179,7 @@ object TripTextParser {
             KM_REGEX.findAll(text).forEach { match ->
                 parseDecimalNumber(match.groupValues[1])?.let { km ->
                     if (km > 0f) {
-                        totalKm += km
-                        foundKm = true
+                        distancesKm.add(km)
                     }
                 }
             }
@@ -185,8 +187,7 @@ object TripTextParser {
             METERS_REGEX.findAll(text).forEach { match ->
                 match.groupValues[1].toFloatOrNull()?.let { meters ->
                     if (meters > 0f) {
-                        totalKm += (meters / 1000f)
-                        foundKm = true
+                        distancesKm.add(meters / 1000f)
                     }
                 }
             }
@@ -202,13 +203,18 @@ object TripTextParser {
         }
 
         val tarifa = fares.maxOrNull() ?: return null
-        if (!foundKm || totalKm <= 0f) return null
+        val totalKm = distancesKm.sum()
+        if (distancesKm.isEmpty() || totalKm <= 0f) return null
         if (!foundMin || totalMin <= 0f) return null
+
+        // Si hay 2 o más distancias, la primera corresponde al trayecto hasta el pasajero
+        val kmRecogida = if (distancesKm.size >= 2) distancesKm.first() else null
 
         return ParsedTripData(
             tarifa = tarifa,
             kmTotales = totalKm,
-            minutosTotales = totalMin
+            minutosTotales = totalMin,
+            kmRecogida = kmRecogida
         )
     }
 

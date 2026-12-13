@@ -27,6 +27,10 @@ class ConfigManager(context: Context) {
         get() = prefs.getInt(KEY_DURACION_OVERLAY_SEG, DEFAULT_DURACION_OVERLAY_SEG)
         set(value) = prefs.edit().putInt(KEY_DURACION_OVERLAY_SEG, value).apply()
 
+    var maxKmRecogida: Float
+        get() = prefs.getFloat(KEY_MAX_KM_RECOGIDA, DEFAULT_MAX_KM_RECOGIDA)
+        set(value) = prefs.edit().putFloat(KEY_MAX_KM_RECOGIDA, value).apply()
+
     var debugMode: Boolean
         get() = prefs.getBoolean(KEY_DEBUG_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_DEBUG_MODE, value).apply()
@@ -40,6 +44,7 @@ class ConfigManager(context: Context) {
         minPesosHora: Float,
         costoKm: Float,
         duracionOverlaySeg: Int,
+        maxKmRecogida: Float = this.maxKmRecogida,
         debugMode: Boolean = this.debugMode
     ) {
         prefs.edit()
@@ -47,6 +52,7 @@ class ConfigManager(context: Context) {
             .putFloat(KEY_MIN_PESOS_HORA, minPesosHora)
             .putFloat(KEY_COSTO_KM, costoKm)
             .putInt(KEY_DURACION_OVERLAY_SEG, duracionOverlaySeg)
+            .putFloat(KEY_MAX_KM_RECOGIDA, maxKmRecogida)
             .putBoolean(KEY_DEBUG_MODE, debugMode)
             .apply()
     }
@@ -58,6 +64,7 @@ class ConfigManager(context: Context) {
         const val KEY_MIN_PESOS_HORA = "min_pesos_hora"
         const val KEY_COSTO_KM = "costo_km"
         const val KEY_DURACION_OVERLAY_SEG = "duracion_overlay_seg"
+        const val KEY_MAX_KM_RECOGIDA = "max_km_recogida"
         const val KEY_DEBUG_MODE = "debug_mode"
         const val KEY_LAST_DEBUG_INFO = "last_debug_info"
 
@@ -65,5 +72,6 @@ class ConfigManager(context: Context) {
         const val DEFAULT_MIN_PESOS_HORA = 12000f
         const val DEFAULT_COSTO_KM = 150f
         const val DEFAULT_DURACION_OVERLAY_SEG = 6
+        const val DEFAULT_MAX_KM_RECOGIDA = 3.0f
     }
 }

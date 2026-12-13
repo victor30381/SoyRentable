@@ -22,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etMinPesosKm: EditText
     private lateinit var etMinPesosHora: EditText
     private lateinit var etCostoKm: EditText
+    private lateinit var etMaxKmRecogida: EditText
     private lateinit var etDuracionOverlay: EditText
     private lateinit var cbDebugMode: CheckBox
 
@@ -38,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         etMinPesosKm = findViewById(R.id.etMinPesosKm)
         etMinPesosHora = findViewById(R.id.etMinPesosHora)
         etCostoKm = findViewById(R.id.etCostoKm)
+        etMaxKmRecogida = findViewById(R.id.etMaxKmRecogida)
         etDuracionOverlay = findViewById(R.id.etDuracionOverlay)
         cbDebugMode = findViewById(R.id.cbDebugMode)
 
@@ -79,6 +81,7 @@ class MainActivity : AppCompatActivity() {
         etMinPesosKm.setText(formatNumberInput(configManager.minPesosKm))
         etMinPesosHora.setText(formatNumberInput(configManager.minPesosHora))
         etCostoKm.setText(formatNumberInput(configManager.costoKm))
+        etMaxKmRecogida.setText(formatNumberInput(configManager.maxKmRecogida))
         etDuracionOverlay.setText(configManager.duracionOverlaySeg.toString())
         cbDebugMode.isChecked = configManager.debugMode
     }
@@ -87,16 +90,18 @@ class MainActivity : AppCompatActivity() {
         val minKm = etMinPesosKm.text.toString().replace(",", ".").toFloatOrNull()
         val minHora = etMinPesosHora.text.toString().replace(",", ".").toFloatOrNull()
         val costoKm = etCostoKm.text.toString().replace(",", ".").toFloatOrNull()
+        val maxKmRecogida = etMaxKmRecogida.text.toString().replace(",", ".").toFloatOrNull()
         val duracion = etDuracionOverlay.text.toString().toIntOrNull()
 
         if (minKm == null || minKm <= 0f ||
             minHora == null || minHora <= 0f ||
             costoKm == null || costoKm < 0f ||
+            maxKmRecogida == null || maxKmRecogida < 0f ||
             duracion == null || duracion <= 0
         ) {
             Toast.makeText(
                 this,
-                "Por favor ingresa valores numéricos válidos mayores a 0.",
+                "Por favor ingresa valores numéricos válidos.",
                 Toast.LENGTH_SHORT
             ).show()
             return false
@@ -107,6 +112,7 @@ class MainActivity : AppCompatActivity() {
             minPesosHora = minHora,
             costoKm = costoKm,
             duracionOverlaySeg = duracion,
+            maxKmRecogida = maxKmRecogida,
             debugMode = cbDebugMode.isChecked
         )
 
@@ -188,12 +194,13 @@ class MainActivity : AppCompatActivity() {
 
         saveConfigFromUi()
 
-        // Simulación de un viaje de $4.850, 5.2 km totales y 16 min totales
+        // Simulación de un viaje de $4.850, 5.2 km totales (1.2 km recogida) y 16 min totales
         val simulatedResult = ProfitCalculator.calculate(
             tarifa = 4850f,
             kmTotales = 5.2f,
             minutosTotales = 16f,
-            config = configManager
+            config = configManager,
+            kmRecogida = 1.2f
         )
 
         val intent = Intent(this, OverlayService::class.java).apply {
@@ -204,6 +211,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(OverlayService.EXTRA_PESOS_KM, simulatedResult.pesosPorKmNeto)
             putExtra(OverlayService.EXTRA_PESOS_HORA, simulatedResult.pesosPorHoraNeto)
             putExtra(OverlayService.EXTRA_STATUS, simulatedResult.status.name)
+            putExtra(OverlayService.EXTRA_KM_RECOGIDA, simulatedResult.kmRecogida ?: -1f)
+            putExtra(OverlayService.EXTRA_EXCEDE_RECOGIDA, simulatedResult.excedeMaxRecogida)
         }
 
         ContextCompat.startForegroundService(this, intent)

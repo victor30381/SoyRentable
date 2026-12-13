@@ -62,6 +62,8 @@ class OverlayService : Service() {
         val statusName = intent.getStringExtra(EXTRA_STATUS) ?: ProfitabilityStatus.ROJO.name
         val status = runCatching { ProfitabilityStatus.valueOf(statusName) }
             .getOrDefault(ProfitabilityStatus.ROJO)
+        val kmRecogida = intent.getFloatExtra(EXTRA_KM_RECOGIDA, -1f)
+        val excedeRecogida = intent.getBooleanExtra(EXTRA_EXCEDE_RECOGIDA, false)
 
         showOverlay(
             tarifa = tarifa,
@@ -70,7 +72,9 @@ class OverlayService : Service() {
             gananciaNeta = gananciaNeta,
             pesosKm = pesosKm,
             pesosHora = pesosHora,
-            status = status
+            status = status,
+            kmRecogida = if (kmRecogida >= 0f) kmRecogida else null,
+            excedeRecogida = excedeRecogida
         )
 
         return START_NOT_STICKY
@@ -126,7 +130,9 @@ class OverlayService : Service() {
         gananciaNeta: Float,
         pesosKm: Float,
         pesosHora: Float,
-        status: ProfitabilityStatus
+        status: ProfitabilityStatus,
+        kmRecogida: Float?,
+        excedeRecogida: Boolean
     ) {
         handler.removeCallbacks(autoDismissRunnable)
         removeOverlay()
@@ -145,7 +151,11 @@ class OverlayService : Service() {
         val (bgColor, textColor, label) = when (status) {
             ProfitabilityStatus.VERDE -> Triple(Color.parseColor("#1B5E20"), Color.WHITE, "ACEPTAR")
             ProfitabilityStatus.AMARILLO -> Triple(Color.parseColor("#FBC02D"), Color.parseColor("#1A1A1A"), "REGULAR")
-            ProfitabilityStatus.ROJO -> Triple(Color.parseColor("#B71C1C"), Color.WHITE, "RECHAZAR")
+            ProfitabilityStatus.ROJO -> Triple(
+                Color.parseColor("#B71C1C"),
+                Color.WHITE,
+                if (excedeRecogida) "RECHAZAR (LEJOS)" else "RECHAZAR"
+            )
         }
 
         val background = GradientDrawable().apply {
@@ -170,7 +180,17 @@ class OverlayService : Service() {
 
         val kmText = String.format(Locale("es", "AR"), "%.1f", kmTotales)
         val minText = String.format(Locale("es", "AR"), "%.0f", minutosTotales)
-        tvDetalle.text = "Neto: ${formatCurrency(gananciaNeta)}  •  $kmText km  •  $minText min"
+        val recogidaInfo = if (kmRecogida != null) {
+            val recText = String.format(Locale("es", "AR"), "%.1f", kmRecogida)
+            if (excedeRecogida) {
+                "  •  Recogida: $recText km (máx)"
+            } else {
+                "  •  Recogida: $recText km"
+            }
+        } else {
+            ""
+        }
+        tvDetalle.text = "Neto: ${formatCurrency(gananciaNeta)}  •  $kmText km  •  $minText min$recogidaInfo"
         tvDetalle.setTextColor(textColor)
 
         btnClose.setColorFilter(textColor)
@@ -221,5 +241,7 @@ class OverlayService : Service() {
         const val EXTRA_PESOS_KM = "extra_pesos_km"
         const val EXTRA_PESOS_HORA = "extra_pesos_hora"
         const val EXTRA_STATUS = "extra_status"
+        const val EXTRA_KM_RECOGIDA = "extra_km_recogida"
+        const val EXTRA_EXCEDE_RECOGIDA = "extra_excede_recogida"
     }
 }

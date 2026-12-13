@@ -20,7 +20,9 @@ data class ProfitResult(
     val gananciaNeta: Float,
     val pesosPorKmNeto: Float,
     val pesosPorHoraNeto: Float,
-    val status: ProfitabilityStatus
+    val status: ProfitabilityStatus,
+    val kmRecogida: Float? = null,
+    val excedeMaxRecogida: Boolean = false
 )
 
 /**
@@ -34,7 +36,8 @@ object ProfitCalculator {
         tarifa: Float,
         kmTotales: Float,
         minutosTotales: Float,
-        config: ConfigManager
+        config: ConfigManager,
+        kmRecogida: Float? = null
     ): ProfitResult {
         val safeKm = if (kmTotales > 0f) kmTotales else 0.1f
         val safeMin = if (minutosTotales > 0f) minutosTotales else 1f
@@ -50,7 +53,12 @@ object ProfitCalculator {
         val nearKm = pesosPorKmNeto >= config.minPesosKm * NEAR_THRESHOLD_RATIO
         val nearHora = pesosPorHoraNeto >= config.minPesosHora * NEAR_THRESHOLD_RATIO
 
+        val excedeMaxRecogida = config.maxKmRecogida > 0f &&
+            kmRecogida != null &&
+            kmRecogida > config.maxKmRecogida
+
         val status = when {
+            excedeMaxRecogida -> ProfitabilityStatus.ROJO
             meetsKm && meetsHora -> ProfitabilityStatus.VERDE
             meetsKm || meetsHora || (nearKm && nearHora) -> ProfitabilityStatus.AMARILLO
             else -> ProfitabilityStatus.ROJO
@@ -64,7 +72,9 @@ object ProfitCalculator {
             gananciaNeta = gananciaNeta,
             pesosPorKmNeto = pesosPorKmNeto,
             pesosPorHoraNeto = pesosPorHoraNeto,
-            status = status
+            status = status,
+            kmRecogida = kmRecogida,
+            excedeMaxRecogida = excedeMaxRecogida
         )
     }
 }
