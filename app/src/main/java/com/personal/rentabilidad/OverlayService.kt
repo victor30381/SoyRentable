@@ -150,7 +150,6 @@ class OverlayService : Service() {
 
         val (bgColor, textColor, label) = when (status) {
             ProfitabilityStatus.VERDE -> Triple(Color.parseColor("#1B5E20"), Color.WHITE, "ACEPTAR")
-            ProfitabilityStatus.AMARILLO -> Triple(Color.parseColor("#FBC02D"), Color.parseColor("#1A1A1A"), "REGULAR")
             ProfitabilityStatus.ROJO -> Triple(
                 Color.parseColor("#B71C1C"),
                 Color.WHITE,

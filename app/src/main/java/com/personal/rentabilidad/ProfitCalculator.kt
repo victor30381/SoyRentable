@@ -1,11 +1,10 @@
 package com.personal.rentabilidad
 
 /**
- * Estado del semáforo de rentabilidad.
+ * Estado del semáforo de rentabilidad (solo Verde o Rojo).
  */
 enum class ProfitabilityStatus {
     VERDE,
-    AMARILLO,
     ROJO
 }
 
@@ -30,8 +29,6 @@ data class ProfitResult(
  */
 object ProfitCalculator {
 
-    private const val NEAR_THRESHOLD_RATIO = 0.85f
-
     fun calculate(
         tarifa: Float,
         kmTotales: Float,
@@ -50,18 +47,14 @@ object ProfitCalculator {
         val meetsKm = pesosPorKmNeto >= config.minPesosKm
         val meetsHora = pesosPorHoraNeto >= config.minPesosHora
 
-        val nearKm = pesosPorKmNeto >= config.minPesosKm * NEAR_THRESHOLD_RATIO
-        val nearHora = pesosPorHoraNeto >= config.minPesosHora * NEAR_THRESHOLD_RATIO
-
         val excedeMaxRecogida = config.maxKmRecogida > 0f &&
             kmRecogida != null &&
             kmRecogida > config.maxKmRecogida
 
-        val status = when {
-            excedeMaxRecogida -> ProfitabilityStatus.ROJO
-            meetsKm && meetsHora -> ProfitabilityStatus.VERDE
-            meetsKm || meetsHora || (nearKm && nearHora) -> ProfitabilityStatus.AMARILLO
-            else -> ProfitabilityStatus.ROJO
+        val status = if (!excedeMaxRecogida && meetsKm && meetsHora) {
+            ProfitabilityStatus.VERDE
+        } else {
+            ProfitabilityStatus.ROJO
         }
 
         return ProfitResult(
