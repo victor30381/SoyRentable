@@ -64,6 +64,11 @@ class ConfigManager(context: Context) {
         get() = prefs.getString(KEY_LAST_OFFER_HISTORY, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_OFFER_HISTORY, value).apply()
 
+    /** Detalle de todas las ventanas vistas en el último evento (para depuración). */
+    var lastWindowsDebugInfo: String
+        get() = prefs.getString(KEY_LAST_WINDOWS_DEBUG_INFO, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_WINDOWS_DEBUG_INFO, value).apply()
+
     fun saveAll(
         minPesosKm: Float,
         minPesosHora: Float,
@@ -95,6 +100,7 @@ class ConfigManager(context: Context) {
         const val KEY_LAST_DEBUG_INFO = "last_debug_info"
         const val KEY_LAST_OFFER_DEBUG_INFO = "last_offer_debug_info"
         const val KEY_LAST_OFFER_HISTORY = "last_offer_history"
+        const val KEY_LAST_WINDOWS_DEBUG_INFO = "last_windows_debug_info"
 
         const val DEFAULT_MIN_PESOS_KM = 800f
         const val DEFAULT_MIN_PESOS_HORA = 12000f

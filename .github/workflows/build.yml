@@ -79,13 +79,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk SoyRentable-1.5.0.apk
-          TAG="v1.5.0"
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          APK_NAME="SoyRentable-${VERSION}.apk"
+          TAG="v${VERSION}"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" SoyRentable-1.5.0.apk --clobber
+            gh release upload "$TAG" "$APK_NAME" --clobber
           else
-            gh release create "$TAG" SoyRentable-1.5.0.apk \
-              --title "SoyRentable 1.5.0" \
+            gh release create "$TAG" "$APK_NAME" \
+              --title "SoyRentable $VERSION" \
               --notes "APK firmado con la clave estable. Se instala como actualizacion sobre la version anterior." \
               --latest
           fi

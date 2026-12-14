@@ -38,19 +38,28 @@ class TripAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Los cambios de ventana se procesan siempre (pueden venir sin
-        // packageName); el resto solo si el evento es de Uber o DiDi.
+        // Los cambios de estado/ventana se procesan siempre (pueden venir de
+        // otra app o sin packageName); el contenido solo de Uber/DiDi.
         val eventPkg = event.packageName?.toString()
-        if (eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             eventPkg != null &&
             !isRideApp(eventPkg)
         ) {
             return
         }
 
-        // Se leen TODAS las ventanas de Uber/DiDi (no solo la ventana activa),
-        // porque la tarjeta de oferta a veces se dibuja en una ventana aparte.
+        // Se leen TODAS las ventanas (la ventana activa puede ser el modal).
         val windowsTexts = collectTextsPerWindow()
+        if (configManager.debugMode) {
+            configManager.lastWindowsDebugInfo = buildString {
+                append("evento=$eventType pkg=${eventPkg ?: "null"}")
+                if (windowsTexts.isEmpty()) {
+                    append(" || sin ventanas legibles")
+                } else {
+                    windowsTexts.forEach { append(" || ${it.info}") }
+                }
+            }
+        }
         if (windowsTexts.isEmpty()) return
 
         val allTexts = windowsTexts.flatMap { it.texts }
@@ -67,6 +76,10 @@ class TripAccessibilityService : AccessibilityService() {
         var offerDebug: String? = null
 
         for (windowText in windowsTexts) {
+            val esRide = isRideApp(windowText.pkg)
+            val esActiva = windowText.isActive || windowText.isFocused
+            if (!esRide && !esActiva) continue
+
             val texts = windowText.texts
             val hasDistance = texts.any { TripTextParser.containsDistance(it) }
             var trip = TripTextParser.parse(texts)
@@ -159,13 +172,14 @@ class TripAccessibilityService : AccessibilityService() {
     private data class WindowTexts(
         val pkg: String,
         val texts: List<String>,
-        val info: String
+        val info: String,
+        val isActive: Boolean,
+        val isFocused: Boolean
     )
 
     /**
-     * Junta los textos de cada ventana de Uber/DiDi por separado. Así la
-     * tarjeta de oferta no se mezcla con los textos de la pantalla de fondo.
-     * La ventana activa se procesa primero.
+     * Junta los textos de cada ventana, separados. La ventana activa puede ser
+     * el modal del viaje (incluso de otra app), así que se lee completa.
      */
     private fun collectTextsPerWindow(): List<WindowTexts> {
         val result = mutableListOf<WindowTexts>()
@@ -179,23 +193,42 @@ class TripAccessibilityService : AccessibilityService() {
                 val root = window.root ?: continue
                 try {
                     val pkg = root.packageName?.toString().orEmpty()
-                    if (!isRideApp(pkg)) continue
+                    val ventanaActiva = window.isActive || window.isFocused
+                    val esRide = isRideApp(pkg)
+                    if (!esRide && !ventanaActiva && !configManager.debugMode) continue
 
-                    val texts = mutableListOf<String>()
-                    collectVisibleTexts(root, texts)
-                    if (texts.isNotEmpty()) {
-                        val info = buildString {
-                            append("pkg=$pkg")
-                            append(" active=${window.isActive}")
-                            append(" focused=${window.isFocused}")
-                            append(" tipo=${window.type}")
-                            window.title?.toString()?.takeIf { it.isNotBlank() }?.let {
-                                append(" titulo=$it")
+                    val visible = mutableListOf<String>()
+                    collectVisibleTexts(root, visible)
+
+                    val visiblePareceOferta =
+                        TripTextParser.parse(visible)?.tieneTiempo == true ||
+                            visible.any {
+                                it.contains("Aceptar", ignoreCase = true) ||
+                                    it.contains("Me interesa", ignoreCase = true)
                             }
-                            append(" textos=${texts.size}")
-                        }
-                        result.add(WindowTexts(pkg, texts, info))
+
+                    val texts = if (ventanaActiva && !visiblePareceOferta) {
+                        val completos = mutableListOf<String>()
+                        collectAllTexts(root, completos)
+                        if (completos.isNotEmpty()) completos else visible
+                    } else {
+                        visible
                     }
+
+                    val info = buildString {
+                        append("pkg=$pkg")
+                        append(" active=${window.isActive}")
+                        append(" focused=${window.isFocused}")
+                        append(" tipo=${window.type}")
+                        window.title?.toString()?.takeIf { it.isNotBlank() }?.let {
+                            append(" titulo=$it")
+                        }
+                        append(" textos=${texts.size}")
+                        if (!esRide) append(" (otra app)")
+                    }
+                    result.add(
+                        WindowTexts(pkg, texts, info, window.isActive, window.isFocused)
+                    )
                 } finally {
                     @Suppress("DEPRECATION")
                     root.recycle()
@@ -211,18 +244,18 @@ class TripAccessibilityService : AccessibilityService() {
             val root = rootInActiveWindow ?: return result
             try {
                 val pkg = root.packageName?.toString().orEmpty()
-                if (isRideApp(pkg)) {
-                    val texts = mutableListOf<String>()
-                    collectVisibleTexts(root, texts)
-                    if (texts.isNotEmpty()) {
-                        result.add(
-                            WindowTexts(
-                                pkg,
-                                texts,
-                                "pkg=$pkg (ventana activa de respaldo) textos=${texts.size}"
-                            )
+                val texts = mutableListOf<String>()
+                collectAllTexts(root, texts)
+                if (texts.isNotEmpty()) {
+                    result.add(
+                        WindowTexts(
+                            pkg,
+                            texts,
+                            "pkg=$pkg (ventana activa de respaldo) textos=${texts.size}",
+                            true,
+                            true
                         )
-                    }
+                    )
                 }
             } finally {
                 @Suppress("DEPRECATION")
@@ -231,6 +264,25 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         return result
+    }
+
+    private fun collectAllTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
+        node.text?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() && it !in out }
+            ?.let { out.add(it) }
+        node.contentDescription?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() && it !in out }
+            ?.let { out.add(it) }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                collectAllTexts(child, out)
+            } finally {
+                @Suppress("DEPRECATION")
+                child.recycle()
+            }
+        }
     }
 
     private fun isRideApp(pkg: String): Boolean =

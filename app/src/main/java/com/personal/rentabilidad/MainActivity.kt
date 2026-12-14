@@ -271,6 +271,12 @@ class MainActivity : AppCompatActivity() {
                     append("\n\nÚltima captura con distancia (oferta):\n")
                     append(offerInfo)
                 }
+
+                val windowsInfo = configManager.lastWindowsDebugInfo
+                if (windowsInfo.isNotBlank()) {
+                    append("\n\nVentanas detectadas:\n")
+                    append(windowsInfo)
+                }
             }
 
             tvDebugOutput.text = text
