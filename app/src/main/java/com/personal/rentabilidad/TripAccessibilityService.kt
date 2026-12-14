@@ -49,7 +49,24 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         // Se leen TODAS las ventanas (la ventana activa puede ser el modal).
-        val windowsTexts = collectTextsPerWindow()
+        val windowsTexts = collectTextsPerWindow().toMutableList()
+
+        // Respaldo con event.source y event.text por si el árbol de windows
+        // no incluyó todavía los nodos recién agregados del modal.
+        if (eventPkg != packageName) {
+            val sourceTexts = collectFromEventSource(event)
+            if (sourceTexts.isNotEmpty()) {
+                windowsTexts.add(
+                    WindowTexts(
+                        pkg = eventPkg.orEmpty(),
+                        texts = sourceTexts,
+                        info = "pkg=${eventPkg ?: "null"} (event.source) textos=${sourceTexts.size}",
+                        isActive = true,
+                        isFocused = true
+                    )
+                )
+            }
+        }
         if (configManager.debugMode) {
             configManager.lastWindowsDebugInfo = buildString {
                 append("evento=$eventType pkg=${eventPkg ?: "null"}")
@@ -222,6 +239,7 @@ class TripAccessibilityService : AccessibilityService() {
             try {
                 val root = window.root ?: continue
                 try {
+                    root.refresh()
                     val pkg = root.packageName?.toString().orEmpty()
                     if (pkg == packageName) continue
 
@@ -271,6 +289,7 @@ class TripAccessibilityService : AccessibilityService() {
         if (result.isEmpty()) {
             val root = rootInActiveWindow ?: return result
             try {
+                root.refresh()
                 val pkg = root.packageName?.toString().orEmpty()
                 val texts = mutableListOf<String>()
                 collectAllTexts(root, texts)
@@ -292,6 +311,24 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         return result
+    }
+
+    private fun collectFromEventSource(event: AccessibilityEvent): List<String> {
+        val out = mutableListOf<String>()
+        event.text.forEach { cs ->
+            cs?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in out }?.let { out.add(it) }
+        }
+        val source = event.source
+        if (source != null) {
+            try {
+                source.refresh()
+                collectAllTexts(source, out)
+            } finally {
+                @Suppress("DEPRECATION")
+                source.recycle()
+            }
+        }
+        return out
     }
 
     private fun collectAllTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
@@ -435,7 +472,7 @@ object TripTextParser {
     )
 
     private val FARE_SUFFIX_REGEX = Regex(
-        """(?<![\d.,])($AMOUNT)\s*ARS\b""",
+        """(?<![\d.,])($AMOUNT)\s*ARS\b(?!\s*/\s*km)""",
         RegexOption.IGNORE_CASE
     )
 
