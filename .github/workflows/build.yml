@@ -11,6 +11,8 @@ jobs:
   build:
     name: Compilar Debug y Release APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Descargar código fuente
@@ -71,3 +73,19 @@ jobs:
           name: SoyRentable-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publicar APK como Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk SoyRentable-1.5.0.apk
+          TAG="v1.5.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" SoyRentable-1.5.0.apk --clobber
+          else
+            gh release create "$TAG" SoyRentable-1.5.0.apk \
+              --title "SoyRentable 1.5.0" \
+              --notes "APK firmado con la clave estable. Se instala como actualizacion sobre la version anterior." \
+              --latest
+          fi
