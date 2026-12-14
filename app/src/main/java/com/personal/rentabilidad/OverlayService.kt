@@ -223,7 +223,15 @@ class OverlayService : Service() {
         }
 
         overlayView = view
-        windowManager.addView(view, params)
+        val added = runCatching {
+            windowManager.addView(view, params)
+        }.isSuccess
+
+        if (!added) {
+            overlayView = null
+            stopSelf()
+            return
+        }
 
         val durationSec = configManager.duracionOverlaySeg.coerceIn(1, 60)
         handler.postDelayed(autoDismissRunnable, durationSec * 1000L)

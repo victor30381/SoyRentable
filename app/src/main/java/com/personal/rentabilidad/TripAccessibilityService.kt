@@ -19,7 +19,7 @@ class TripAccessibilityService : AccessibilityService() {
 
     private val configManager: ConfigManager by lazy { ConfigManager(this) }
     private var lastTriggerTimeMs: Long = 0L
-    private var lastTriggerWindowInfo: String? = null
+    private var lastTriggerTripKey: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -88,13 +88,10 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         var parsedTrip: ParsedTripData? = null
-        var parsedWindowInfo: String? = null
         var offerDebug: String? = null
 
         for (windowText in windowsTexts) {
-            val esRide = isRideApp(windowText.pkg)
-            val esActiva = windowText.isActive || windowText.isFocused
-            if (!esRide && !esActiva) continue
+            if (windowText.pkg == packageName) continue
 
             val texts = windowText.texts
             val hasDistance = texts.any { TripTextParser.containsDistance(it) }
@@ -131,7 +128,6 @@ class TripAccessibilityService : AccessibilityService() {
 
             if (parsedTrip == null && trip != null && !pareceListaOportunidades) {
                 parsedTrip = trip
-                parsedWindowInfo = windowText.info
             }
         }
 
@@ -143,14 +139,15 @@ class TripAccessibilityService : AccessibilityService() {
 
         val trip = parsedTrip ?: return
 
+        val tripKey = "${trip.tarifa}|${trip.kmTotales}|${trip.minutosTotales}|${trip.kmRecogida}"
         val now = System.currentTimeMillis()
-        if (parsedWindowInfo == lastTriggerWindowInfo &&
+        if (tripKey == lastTriggerTripKey &&
             now - lastTriggerTimeMs < COOLDOWN_MS
         ) {
             return
         }
         lastTriggerTimeMs = now
-        lastTriggerWindowInfo = parsedWindowInfo
+        lastTriggerTripKey = tripKey
 
         if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "Permiso de superposición no concedido; no se puede mostrar overlay.")
@@ -209,21 +206,19 @@ class TripAccessibilityService : AccessibilityService() {
                 val root = window.root ?: continue
                 try {
                     val pkg = root.packageName?.toString().orEmpty()
+                    if (pkg == packageName) continue
+
                     val ventanaActiva = window.isActive || window.isFocused
                     val esRide = isRideApp(pkg)
-                    if (!esRide && !ventanaActiva && !configManager.debugMode) continue
+                    val esVentanaSistema = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
+                    if (!esRide && !ventanaActiva && !esVentanaSistema && !configManager.debugMode) continue
 
                     val visible = mutableListOf<String>()
                     collectVisibleTexts(root, visible)
 
-                    val visiblePareceOferta =
-                        TripTextParser.parse(visible)?.tieneTiempo == true ||
-                            visible.any {
-                                it.contains("Aceptar", ignoreCase = true) ||
-                                    it.contains("Me interesa", ignoreCase = true)
-                            }
+                    val visibleTieneOfertaCompleta = TripTextParser.parse(visible) != null
 
-                    val texts = if (ventanaActiva && !visiblePareceOferta) {
+                    val texts = if (!visibleTieneOfertaCompleta) {
                         val completos = mutableListOf<String>()
                         collectAllTexts(root, completos)
                         if (completos.isNotEmpty()) completos else visible
@@ -433,12 +428,12 @@ object TripTextParser {
     )
 
     private val KM_REGEX = Regex(
-        """(?<![\d.,])(\d+(?:[.,]\d+)?)\s*km\b(?!\s*/)""",
+        """(?<![\d.,])(\d+(?:[.,]\d+)?)\s*km\b(?!\s*/\s*h\b)""",
         RegexOption.IGNORE_CASE
     )
 
     private val METERS_REGEX = Regex(
-        """(?<![\d.,])(\d+)\s*(?:mts?|metros?|m)\b(?!in)""",
+        """(?<![\d.,])(\d+)\s*(?:mts?|metros?|m)\b(?!in|es|/)""",
         RegexOption.IGNORE_CASE
     )
 
