@@ -63,11 +63,20 @@ class TripAccessibilityService : AccessibilityService() {
             val tieneDistancia = windowsTexts.any { w ->
                 w.texts.any { TripTextParser.containsDistance(it) }
             }
+            val tieneTarifaOAccion = windowsTexts.any { w ->
+                isRideApp(w.pkg) && w.texts.any {
+                    it.contains("$") || it.contains("ARS", ignoreCase = true) ||
+                        it.contains("Aceptar", ignoreCase = true) ||
+                        it.contains("Solicitar", ignoreCase = true) ||
+                        it.contains("Confirmar", ignoreCase = true) ||
+                        it.contains("Me interesa", ignoreCase = true)
+                }
+            }
             val esCambioDeVentana =
                 eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
                     eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
-            if (tieneDistancia || esCambioDeVentana) {
+            if (tieneDistancia || tieneTarifaOAccion || esCambioDeVentana) {
                 appendEventHistory(
                     buildEventHistoryEntry(eventType, eventPkg, windowsTexts)
                 )
@@ -122,9 +131,17 @@ class TripAccessibilityService : AccessibilityService() {
 
             // La pantalla "Oportunidades" (lista) no es la ventana emergente
             // del viaje: se registra para depuración, pero no muestra tarjeta.
+            val tieneBotonOferta = texts.any {
+                it.contains("Aceptar", ignoreCase = true) ||
+                    it.contains("Solicitar", ignoreCase = true) ||
+                    it.contains("Confirmar", ignoreCase = true) ||
+                    it.contains("Me interesa", ignoreCase = true) ||
+                    it.contains("Tomar", ignoreCase = true) ||
+                    it.contains("Desliza", ignoreCase = true)
+            }
             val pareceListaOportunidades =
                 texts.any { it.contains("Oportunidades", ignoreCase = true) } &&
-                    texts.none { it.contains("Aceptar", ignoreCase = true) }
+                    !tieneBotonOferta
 
             if (parsedTrip == null && trip != null && !pareceListaOportunidades) {
                 parsedTrip = trip
