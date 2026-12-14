@@ -59,6 +59,19 @@ class TripAccessibilityService : AccessibilityService() {
                     windowsTexts.forEach { append(" || ${it.info}") }
                 }
             }
+
+            val tieneDistancia = windowsTexts.any { w ->
+                w.texts.any { TripTextParser.containsDistance(it) }
+            }
+            val esCambioDeVentana =
+                eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                    eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+
+            if (tieneDistancia || esCambioDeVentana) {
+                appendEventHistory(
+                    buildEventHistoryEntry(eventType, eventPkg, windowsTexts)
+                )
+            }
         }
         if (windowsTexts.isEmpty()) return
 
@@ -68,7 +81,10 @@ class TripAccessibilityService : AccessibilityService() {
         if (configManager.debugMode) {
             val joined = allTexts.joinToString(" | ")
             Log.d(TAG, "Textos extraídos (${event.packageName}): $joined")
-            configManager.lastDebugInfo = "[${event.packageName}] $joined"
+            // Solo pisar la última captura si el evento involucra a Uber/DiDi.
+            if (windowsTexts.any { isRideApp(it.pkg) }) {
+                configManager.lastDebugInfo = "[${eventPkg ?: "null"}] $joined"
+            }
         }
 
         var parsedTrip: ParsedTripData? = null
@@ -312,6 +328,44 @@ class TripAccessibilityService : AccessibilityService() {
         configManager.lastOfferHistory = entries.joinToString(HISTORY_SEPARATOR)
     }
 
+    private fun buildEventHistoryEntry(
+        eventType: Int,
+        eventPkg: String?,
+        windows: List<WindowTexts>
+    ): String = buildString {
+        append("evento=$eventType pkg=${eventPkg ?: "null"}")
+        for (w in windows.take(6)) {
+            append("\n  ${w.info}")
+            if (w.texts.isNotEmpty()) {
+                append("\n  texto: ${w.texts.joinToString(" | ").take(1200)}")
+            }
+        }
+    }
+
+    private fun appendEventHistory(entry: String) {
+        val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val newEntry = "[$timestamp] $entry"
+
+        fun textOnly(value: String): String = value.substringAfter("] ", "")
+
+        val current = configManager.lastEventHistory
+        val entries = if (current.isBlank()) {
+            mutableListOf()
+        } else {
+            current.split(HISTORY_SEPARATOR).toMutableList()
+        }
+
+        if (entries.firstOrNull()?.let { textOnly(it) } == textOnly(newEntry)) {
+            return
+        }
+
+        entries.add(0, newEntry)
+        while (entries.size > MAX_EVENT_HISTORY) {
+            entries.removeAt(entries.lastIndex)
+        }
+        configManager.lastEventHistory = entries.joinToString(HISTORY_SEPARATOR)
+    }
+
     private fun collectVisibleTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
         if (!node.isVisibleToUser) return
 
@@ -339,6 +393,7 @@ class TripAccessibilityService : AccessibilityService() {
         private const val UBER_PACKAGE = "com.ubercab.driver"
         private const val DIDI_PACKAGE = "com.didiglobal.driver"
         private const val MAX_OFFER_HISTORY = 5
+        private const val MAX_EVENT_HISTORY = 10
         private const val HISTORY_SEPARATOR = "\n----\n"
     }
 }

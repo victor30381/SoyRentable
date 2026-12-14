@@ -272,6 +272,12 @@ class MainActivity : AppCompatActivity() {
                     append(offerInfo)
                 }
 
+                val eventHistory = configManager.lastEventHistory
+                if (eventHistory.isNotBlank()) {
+                    append("\n\nHistorial de eventos y ventanas (últimos 10):\n")
+                    append(eventHistory)
+                }
+
                 val windowsInfo = configManager.lastWindowsDebugInfo
                 if (windowsInfo.isNotBlank()) {
                     append("\n\nVentanas detectadas:\n")

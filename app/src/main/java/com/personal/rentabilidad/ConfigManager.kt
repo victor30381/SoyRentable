@@ -69,6 +69,11 @@ class ConfigManager(context: Context) {
         get() = prefs.getString(KEY_LAST_WINDOWS_DEBUG_INFO, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_WINDOWS_DEBUG_INFO, value).apply()
 
+    /** Historial de eventos y ventanas, para conservar el modal aunque se cierre. */
+    var lastEventHistory: String
+        get() = prefs.getString(KEY_LAST_EVENT_HISTORY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_EVENT_HISTORY, value).apply()
+
     fun saveAll(
         minPesosKm: Float,
         minPesosHora: Float,
@@ -101,6 +106,7 @@ class ConfigManager(context: Context) {
         const val KEY_LAST_OFFER_DEBUG_INFO = "last_offer_debug_info"
         const val KEY_LAST_OFFER_HISTORY = "last_offer_history"
         const val KEY_LAST_WINDOWS_DEBUG_INFO = "last_windows_debug_info"
+        const val KEY_LAST_EVENT_HISTORY = "last_event_history"
 
         const val DEFAULT_MIN_PESOS_KM = 800f
         const val DEFAULT_MIN_PESOS_HORA = 12000f
