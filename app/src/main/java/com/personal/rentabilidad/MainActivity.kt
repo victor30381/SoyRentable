@@ -253,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         if (configManager.debugMode) {
             val info = configManager.lastDebugInfo
             val offerInfo = configManager.lastOfferDebugInfo
+            val offerHistory = configManager.lastOfferHistory
 
             val text = buildString {
                 append("Última captura:\n")
@@ -263,7 +264,10 @@ class MainActivity : AppCompatActivity() {
                         info
                     }
                 )
-                if (offerInfo.isNotBlank()) {
+                if (offerHistory.isNotBlank()) {
+                    append("\n\nHistorial de capturas con distancia (últimas 5):\n")
+                    append(offerHistory)
+                } else if (offerInfo.isNotBlank()) {
                     append("\n\nÚltima captura con distancia (oferta):\n")
                     append(offerInfo)
                 }
@@ -348,6 +352,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(OverlayService.EXTRA_STATUS, simulatedResult.status.name)
             putExtra(OverlayService.EXTRA_KM_RECOGIDA, simulatedResult.kmRecogida ?: -1f)
             putExtra(OverlayService.EXTRA_EXCEDE_RECOGIDA, simulatedResult.excedeMaxRecogida)
+            putExtra(OverlayService.EXTRA_TIENE_TIEMPO, simulatedResult.tieneTiempo)
         }
 
         ContextCompat.startForegroundService(this, intent)

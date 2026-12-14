@@ -56,6 +56,14 @@ class ConfigManager(context: Context) {
         get() = prefs.getString(KEY_LAST_OFFER_DEBUG_INFO, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_OFFER_DEBUG_INFO, value).apply()
 
+    /**
+     * Historial de las últimas capturas que tenían distancia, para no perder
+     * la lectura de la ventana emergente cuando vuelve la pantalla principal.
+     */
+    var lastOfferHistory: String
+        get() = prefs.getString(KEY_LAST_OFFER_HISTORY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_OFFER_HISTORY, value).apply()
+
     fun saveAll(
         minPesosKm: Float,
         minPesosHora: Float,
@@ -86,6 +94,7 @@ class ConfigManager(context: Context) {
         const val KEY_DETECTOR_ENABLED = "detector_enabled"
         const val KEY_LAST_DEBUG_INFO = "last_debug_info"
         const val KEY_LAST_OFFER_DEBUG_INFO = "last_offer_debug_info"
+        const val KEY_LAST_OFFER_HISTORY = "last_offer_history"
 
         const val DEFAULT_MIN_PESOS_KM = 800f
         const val DEFAULT_MIN_PESOS_HORA = 12000f

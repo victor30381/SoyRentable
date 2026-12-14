@@ -64,6 +64,7 @@ class OverlayService : Service() {
             .getOrDefault(ProfitabilityStatus.ROJO)
         val kmRecogida = intent.getFloatExtra(EXTRA_KM_RECOGIDA, -1f)
         val excedeRecogida = intent.getBooleanExtra(EXTRA_EXCEDE_RECOGIDA, false)
+        val tieneTiempo = intent.getBooleanExtra(EXTRA_TIENE_TIEMPO, minutosTotales > 0f)
 
         showOverlay(
             tarifa = tarifa,
@@ -74,7 +75,8 @@ class OverlayService : Service() {
             pesosHora = pesosHora,
             status = status,
             kmRecogida = if (kmRecogida >= 0f) kmRecogida else null,
-            excedeRecogida = excedeRecogida
+            excedeRecogida = excedeRecogida,
+            tieneTiempo = tieneTiempo
         )
 
         return START_NOT_STICKY
@@ -132,7 +134,8 @@ class OverlayService : Service() {
         pesosHora: Float,
         status: ProfitabilityStatus,
         kmRecogida: Float?,
-        excedeRecogida: Boolean
+        excedeRecogida: Boolean,
+        tieneTiempo: Boolean
     ) {
         handler.removeCallbacks(autoDismissRunnable)
         removeOverlay()
@@ -170,22 +173,35 @@ class OverlayService : Service() {
         tvPesosKm.text = "${formatCurrency(pesosKm)} / km"
         tvPesosKm.setTextColor(textColor)
 
-        tvPesosHora.text = "${formatCurrency(pesosHora)} / h"
+        tvPesosHora.text = if (tieneTiempo) {
+            "${formatCurrency(pesosHora)} / h"
+        } else {
+            "Sin tiempo"
+        }
         tvPesosHora.setTextColor(textColor)
 
         val kmText = String.format(Locale("es", "AR"), "%.1f", kmTotales)
-        val minText = String.format(Locale("es", "AR"), "%.0f", minutosTotales)
-        val recogidaInfo = if (kmRecogida != null) {
-            val recText = String.format(Locale("es", "AR"), "%.1f", kmRecogida)
-            if (excedeRecogida) {
-                "  •  Recogida: $recText km (máx)"
-            } else {
-                "  •  Recogida: $recText km"
-            }
+        val partes = mutableListOf(
+            "Neto: ${formatCurrency(gananciaNeta)}",
+            "$kmText km"
+        )
+        if (tieneTiempo) {
+            val minText = String.format(Locale("es", "AR"), "%.0f", minutosTotales)
+            partes.add("$minText min")
         } else {
-            ""
+            partes.add("sin duración")
         }
-        tvDetalle.text = "Neto: ${formatCurrency(gananciaNeta)}  •  $kmText km  •  $minText min$recogidaInfo"
+        if (kmRecogida != null) {
+            val recText = String.format(Locale("es", "AR"), "%.1f", kmRecogida)
+            partes.add(
+                if (excedeRecogida) {
+                    "Recogida: $recText km (máx)"
+                } else {
+                    "Recogida: $recText km"
+                }
+            )
+        }
+        tvDetalle.text = partes.joinToString("  •  ")
         tvDetalle.setTextColor(textColor)
 
         btnClose.setColorFilter(textColor)
@@ -238,5 +254,6 @@ class OverlayService : Service() {
         const val EXTRA_STATUS = "extra_status"
         const val EXTRA_KM_RECOGIDA = "extra_km_recogida"
         const val EXTRA_EXCEDE_RECOGIDA = "extra_excede_recogida"
+        const val EXTRA_TIENE_TIEMPO = "extra_tiene_tiempo"
     }
 }

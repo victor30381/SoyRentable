@@ -7,6 +7,9 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Servicio de accesibilidad que lee las tarjetas de solicitud de viaje de Uber Driver y DiDi Conductor
@@ -16,6 +19,7 @@ class TripAccessibilityService : AccessibilityService() {
 
     private val configManager: ConfigManager by lazy { ConfigManager(this) }
     private var lastTriggerTimeMs: Long = 0L
+    private var lastTriggerWindowInfo: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -28,7 +32,18 @@ class TripAccessibilityService : AccessibilityService() {
 
         val eventType = event.eventType
         if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) {
+            return
+        }
+
+        // Los cambios de ventana se procesan siempre (pueden venir sin
+        // packageName); el resto solo si el evento es de Uber o DiDi.
+        val eventPkg = event.packageName?.toString()
+        if (eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            eventPkg != null &&
+            !isRideApp(eventPkg)
         ) {
             return
         }
@@ -38,7 +53,7 @@ class TripAccessibilityService : AccessibilityService() {
         val windowsTexts = collectTextsPerWindow()
         if (windowsTexts.isEmpty()) return
 
-        val allTexts = windowsTexts.flatMap { it.second }
+        val allTexts = windowsTexts.flatMap { it.texts }
         if (allTexts.isEmpty()) return
 
         if (configManager.debugMode) {
@@ -47,10 +62,12 @@ class TripAccessibilityService : AccessibilityService() {
             configManager.lastDebugInfo = "[${event.packageName}] $joined"
         }
 
-        var parsed: Pair<String, ParsedTripData>? = null
+        var parsedTrip: ParsedTripData? = null
+        var parsedWindowInfo: String? = null
         var offerDebug: String? = null
 
-        for ((pkg, texts) in windowsTexts) {
+        for (windowText in windowsTexts) {
+            val texts = windowText.texts
             val hasDistance = texts.any { TripTextParser.containsDistance(it) }
             var trip = TripTextParser.parse(texts)
 
@@ -64,31 +81,47 @@ class TripAccessibilityService : AccessibilityService() {
 
             if (offerDebug == null && hasDistance) {
                 val summary = if (trip == null) {
-                    "SIN PARSEAR (falta tarifa, km o minutos)"
+                    "SIN PARSEAR (falta tarifa o km)"
                 } else {
+                    val tiempo = if (trip.tieneTiempo) {
+                        "${trip.minutosTotales} min"
+                    } else {
+                        "sin datos"
+                    }
                     "tarifa=${trip.tarifa} km=${trip.kmTotales} " +
-                        "min=${trip.minutosTotales} recogida=${trip.kmRecogida}"
+                        "tiempo=$tiempo recogida=${trip.kmRecogida}"
                 }
-                offerDebug = "[$pkg] $summary\n$joined"
+                offerDebug = "${windowText.info}\n$summary\n$joined"
             }
 
-            if (parsed == null && trip != null) {
-                parsed = pkg to trip
+            // La pantalla "Oportunidades" (lista) no es la ventana emergente
+            // del viaje: se registra para depuración, pero no muestra tarjeta.
+            val pareceListaOportunidades =
+                texts.any { it.contains("Oportunidades", ignoreCase = true) } &&
+                    texts.none { it.contains("Aceptar", ignoreCase = true) }
+
+            if (parsedTrip == null && trip != null && !pareceListaOportunidades) {
+                parsedTrip = trip
+                parsedWindowInfo = windowText.info
             }
         }
 
-        // Esta captura se conserva aunque después la app vuelva al inicio.
+        // Estas capturas se conservan aunque después la app vuelva al inicio.
         if (configManager.debugMode && offerDebug != null) {
             configManager.lastOfferDebugInfo = offerDebug
+            appendOfferHistory(offerDebug)
         }
 
-        val parsedTrip = parsed?.second ?: return
+        val trip = parsedTrip ?: return
 
         val now = System.currentTimeMillis()
-        if (now - lastTriggerTimeMs < COOLDOWN_MS) {
+        if (parsedWindowInfo == lastTriggerWindowInfo &&
+            now - lastTriggerTimeMs < COOLDOWN_MS
+        ) {
             return
         }
         lastTriggerTimeMs = now
+        lastTriggerWindowInfo = parsedWindowInfo
 
         if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "Permiso de superposición no concedido; no se puede mostrar overlay.")
@@ -96,11 +129,11 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         val result = ProfitCalculator.calculate(
-            tarifa = parsedTrip.tarifa,
-            kmTotales = parsedTrip.kmTotales,
-            minutosTotales = parsedTrip.minutosTotales,
+            tarifa = trip.tarifa,
+            kmTotales = trip.kmTotales,
+            minutosTotales = trip.minutosTotales,
             config = configManager,
-            kmRecogida = parsedTrip.kmRecogida
+            kmRecogida = trip.kmRecogida
         )
 
         val intent = Intent(this, OverlayService::class.java).apply {
@@ -113,6 +146,7 @@ class TripAccessibilityService : AccessibilityService() {
             putExtra(OverlayService.EXTRA_STATUS, result.status.name)
             putExtra(OverlayService.EXTRA_KM_RECOGIDA, result.kmRecogida ?: -1f)
             putExtra(OverlayService.EXTRA_EXCEDE_RECOGIDA, result.excedeMaxRecogida)
+            putExtra(OverlayService.EXTRA_TIENE_TIEMPO, result.tieneTiempo)
         }
 
         ContextCompat.startForegroundService(this, intent)
@@ -122,13 +156,19 @@ class TripAccessibilityService : AccessibilityService() {
         Log.w(TAG, "Servicio de accesibilidad interrumpido")
     }
 
+    private data class WindowTexts(
+        val pkg: String,
+        val texts: List<String>,
+        val info: String
+    )
+
     /**
      * Junta los textos de cada ventana de Uber/DiDi por separado. Así la
      * tarjeta de oferta no se mezcla con los textos de la pantalla de fondo.
      * La ventana activa se procesa primero.
      */
-    private fun collectTextsPerWindow(): List<Pair<String, List<String>>> {
-        val result = mutableListOf<Pair<String, List<String>>>()
+    private fun collectTextsPerWindow(): List<WindowTexts> {
+        val result = mutableListOf<WindowTexts>()
         val windowList = runCatching { windows }.getOrNull().orEmpty()
         val ordered = windowList.sortedByDescending {
             if (it.isActive || it.isFocused) 1 else 0
@@ -144,7 +184,17 @@ class TripAccessibilityService : AccessibilityService() {
                     val texts = mutableListOf<String>()
                     collectVisibleTexts(root, texts)
                     if (texts.isNotEmpty()) {
-                        result.add(pkg to texts)
+                        val info = buildString {
+                            append("pkg=$pkg")
+                            append(" active=${window.isActive}")
+                            append(" focused=${window.isFocused}")
+                            append(" tipo=${window.type}")
+                            window.title?.toString()?.takeIf { it.isNotBlank() }?.let {
+                                append(" titulo=$it")
+                            }
+                            append(" textos=${texts.size}")
+                        }
+                        result.add(WindowTexts(pkg, texts, info))
                     }
                 } finally {
                     @Suppress("DEPRECATION")
@@ -164,7 +214,15 @@ class TripAccessibilityService : AccessibilityService() {
                 if (isRideApp(pkg)) {
                     val texts = mutableListOf<String>()
                     collectVisibleTexts(root, texts)
-                    if (texts.isNotEmpty()) result.add(pkg to texts)
+                    if (texts.isNotEmpty()) {
+                        result.add(
+                            WindowTexts(
+                                pkg,
+                                texts,
+                                "pkg=$pkg (ventana activa de respaldo) textos=${texts.size}"
+                            )
+                        )
+                    }
                 }
             } finally {
                 @Suppress("DEPRECATION")
@@ -178,15 +236,39 @@ class TripAccessibilityService : AccessibilityService() {
     private fun isRideApp(pkg: String): Boolean =
         pkg == UBER_PACKAGE || pkg == DIDI_PACKAGE
 
+    private fun appendOfferHistory(entry: String) {
+        val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val newEntry = "[$timestamp] $entry"
+
+        fun textOnly(value: String): String = value.substringAfter("] ", "")
+
+        val current = configManager.lastOfferHistory
+        val entries = if (current.isBlank()) {
+            mutableListOf()
+        } else {
+            current.split(HISTORY_SEPARATOR).toMutableList()
+        }
+
+        if (entries.firstOrNull()?.let { textOnly(it) } == textOnly(newEntry)) {
+            return
+        }
+
+        entries.add(0, newEntry)
+        while (entries.size > MAX_OFFER_HISTORY) {
+            entries.removeAt(entries.lastIndex)
+        }
+        configManager.lastOfferHistory = entries.joinToString(HISTORY_SEPARATOR)
+    }
+
     private fun collectVisibleTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
         if (!node.isVisibleToUser) return
 
-        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
-        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { desc ->
-            if (out.lastOrNull() != desc) {
-                out.add(desc)
-            }
-        }
+        node.text?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() && it !in out }
+            ?.let { out.add(it) }
+        node.contentDescription?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() && it !in out }
+            ?.let { out.add(it) }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
@@ -204,6 +286,8 @@ class TripAccessibilityService : AccessibilityService() {
         private const val COOLDOWN_MS = 4000L
         private const val UBER_PACKAGE = "com.ubercab.driver"
         private const val DIDI_PACKAGE = "com.didiglobal.driver"
+        private const val MAX_OFFER_HISTORY = 5
+        private const val HISTORY_SEPARATOR = "\n----\n"
     }
 }
 
@@ -211,7 +295,8 @@ data class ParsedTripData(
     val tarifa: Float,
     val kmTotales: Float,
     val minutosTotales: Float,
-    val kmRecogida: Float? = null
+    val kmRecogida: Float? = null,
+    val tieneTiempo: Boolean = minutosTotales > 0f
 )
 
 /**
@@ -261,6 +346,17 @@ object TripTextParser {
         KM_REGEX.containsMatchIn(text) || METERS_REGEX.containsMatchIn(text)
 
     fun parse(texts: List<String>): ParsedTripData? {
+        // 1) Oferta completa en un solo nodo, por ejemplo:
+        //    "12.248,00 ARS, 6.8 km Uber X"
+        for (text in texts) {
+            parseAggregate(listOf(text))?.let { return it }
+        }
+
+        // 2) Oferta repartida en varios nodos.
+        return parseAggregate(texts)
+    }
+
+    private fun parseAggregate(texts: List<String>): ParsedTripData? {
         val fares = mutableListOf<Float>()
         val distancesKm = mutableListOf<Float>()
         var totalMin = 0f
@@ -308,7 +404,8 @@ object TripTextParser {
         val tarifa = fares.maxOrNull() ?: return null
         val totalKm = distancesKm.sum()
         if (distancesKm.isEmpty() || totalKm <= 0f) return null
-        if (!foundMin || totalMin <= 0f) return null
+
+        val tieneTiempo = foundMin && totalMin > 0f
 
         // Si hay 2 o más distancias, la primera corresponde al trayecto hasta el pasajero
         val kmRecogida = if (distancesKm.size >= 2) distancesKm.first() else null
@@ -316,8 +413,9 @@ object TripTextParser {
         return ParsedTripData(
             tarifa = tarifa,
             kmTotales = totalKm,
-            minutosTotales = totalMin,
-            kmRecogida = kmRecogida
+            minutosTotales = if (tieneTiempo) totalMin else 0f,
+            kmRecogida = kmRecogida,
+            tieneTiempo = tieneTiempo
         )
     }
 
@@ -330,8 +428,13 @@ object TripTextParser {
 
         val normalized = when {
             hasDot && hasComma -> {
-                // Ej: 4.500,50 -> 4500.50
-                cleaned.replace(".", "").replace(",", ".")
+                if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+                    // Formato argentino: 4.500,50 -> 4500.50
+                    cleaned.replace(".", "").replace(",", ".")
+                } else {
+                    // Formato con coma de miles: 1,061.00 -> 1061.00
+                    cleaned.replace(",", "")
+                }
             }
             hasComma -> {
                 val afterComma = cleaned.substringAfterLast(',')
