@@ -129,6 +129,7 @@ class TripAccessibilityService : AccessibilityService() {
 
         for (windowText in windowsTexts) {
             if (windowText.pkg == packageName) continue
+            if (windowText.pkg == "com.android.chrome" || windowText.pkg == "com.whatsapp") continue
 
             val texts = windowText.texts
             val esRide = isRideApp(windowText.pkg)
@@ -460,9 +461,9 @@ class TripAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "SoyRentableA11y"
         private const val COOLDOWN_MS = 4000L
-        private const val CONTENT_THROTTLE_MS = 250L
+        private const val CONTENT_THROTTLE_MS = 80L
         private const val DEBUG_RIDE_LOG_INTERVAL_MS = 2000L
-        private const val MAX_TEXTS_PER_WINDOW = 200
+        private const val MAX_TEXTS_PER_WINDOW = 800
         private const val UBER_PACKAGE = "com.ubercab.driver"
         private const val DIDI_PACKAGE = "com.didiglobal.driver"
         private const val MAX_OFFER_HISTORY = 5

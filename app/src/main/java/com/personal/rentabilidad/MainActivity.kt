@@ -283,27 +283,27 @@ class MainActivity : AppCompatActivity() {
                     if (info.isBlank()) {
                         "Aún no se han capturado textos de Uber/DiDi."
                     } else {
-                        info
+                        info.take(500)
                     }
                 )
                 if (offerHistory.isNotBlank()) {
                     append("\n\nHistorial de capturas con distancia (últimas 5):\n")
-                    append(offerHistory)
+                    append(offerHistory.take(1200))
                 } else if (offerInfo.isNotBlank()) {
                     append("\n\nÚltima captura con distancia (oferta):\n")
-                    append(offerInfo)
+                    append(offerInfo.take(500))
                 }
 
                 val eventHistory = configManager.lastEventHistory
                 if (eventHistory.isNotBlank()) {
                     append("\n\nHistorial de eventos y ventanas (últimos 10):\n")
-                    append(eventHistory)
+                    append(eventHistory.take(1800))
                 }
 
                 val windowsInfo = configManager.lastWindowsDebugInfo
                 if (windowsInfo.isNotBlank()) {
                     append("\n\nVentanas detectadas:\n")
-                    append(windowsInfo)
+                    append(windowsInfo.take(500))
                 }
             }
 
