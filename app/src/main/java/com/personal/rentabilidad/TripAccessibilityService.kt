@@ -95,18 +95,16 @@ class TripAccessibilityService : AccessibilityService() {
                         it.contains("Me interesa", ignoreCase = true)
                 }
             }
-            val esCambioDeVentana =
-                eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-                    eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            val rideLogPorTiempo = windowsTexts.any { isRideApp(it.pkg) } &&
+            val rideWindows = windowsTexts.filter { isRideApp(it.pkg) }
+            val rideLogPorTiempo = rideWindows.isNotEmpty() &&
                 (System.currentTimeMillis() - lastDebugRideLogMs >= DEBUG_RIDE_LOG_INTERVAL_MS)
 
-            if (tieneDistancia || tieneTarifaOAccion || esCambioDeVentana || rideLogPorTiempo) {
+            if (rideWindows.isNotEmpty() && (tieneDistancia || tieneTarifaOAccion || esCambioDeVentana || rideLogPorTiempo)) {
                 if (rideLogPorTiempo) {
                     lastDebugRideLogMs = System.currentTimeMillis()
                 }
                 appendEventHistory(
-                    buildEventHistoryEntry(eventType, eventPkg, windowsTexts)
+                    buildEventHistoryEntry(eventType, eventPkg, rideWindows)
                 )
             }
         }
@@ -129,7 +127,10 @@ class TripAccessibilityService : AccessibilityService() {
 
         for (windowText in windowsTexts) {
             if (windowText.pkg == packageName) continue
-            if (windowText.pkg == "com.android.chrome" || windowText.pkg == "com.whatsapp") continue
+            if (windowText.pkg == "com.android.chrome" ||
+                windowText.pkg == "com.whatsapp" ||
+                windowText.pkg == "com.android.intentresolver"
+            ) continue
 
             val texts = windowText.texts
             val esRide = isRideApp(windowText.pkg)
@@ -448,7 +449,7 @@ class TripAccessibilityService : AccessibilityService() {
         private const val TAG = "SoyRentableA11y"
         private const val COOLDOWN_MS = 4000L
         private const val CONTENT_THROTTLE_MS = 80L
-        private const val DEBUG_RIDE_LOG_INTERVAL_MS = 2000L
+        private const val DEBUG_RIDE_LOG_INTERVAL_MS = 1000L
         private const val MAX_TEXTS_PER_WINDOW = 800
         private const val UBER_PACKAGE = "com.ubercab.driver"
         private const val DIDI_PACKAGE = "com.didiglobal.driver"
