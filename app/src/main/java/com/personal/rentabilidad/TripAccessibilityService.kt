@@ -168,21 +168,7 @@ class TripAccessibilityService : AccessibilityService() {
                 offerDebug = "${windowText.info}\n$summary\n$joined"
             }
 
-            // La pantalla "Oportunidades" (lista) no es la ventana emergente
-            // del viaje: se registra para depuración, pero no muestra tarjeta.
-            val tieneBotonOferta = texts.any {
-                it.contains("Aceptar", ignoreCase = true) ||
-                    it.contains("Solicitar", ignoreCase = true) ||
-                    it.contains("Confirmar", ignoreCase = true) ||
-                    it.contains("Me interesa", ignoreCase = true) ||
-                    it.contains("Tomar", ignoreCase = true) ||
-                    it.contains("Desliza", ignoreCase = true)
-            }
-            val pareceListaOportunidades =
-                texts.any { it.contains("Oportunidades", ignoreCase = true) } &&
-                    !tieneBotonOferta
-
-            if (parsedTrip == null && trip != null && !pareceListaOportunidades) {
+            if (parsedTrip == null && trip != null) {
                 parsedTrip = trip
             }
         }
@@ -539,6 +525,7 @@ object TripTextParser {
 
     private fun parseAggregate(texts: List<String>): ParsedTripData? {
         val fares = mutableListOf<Float>()
+        val surgeFares = mutableListOf<Float>()
         val distancesKm = mutableListOf<Float>()
         var totalMin = 0f
         var foundMin = false
@@ -547,7 +534,15 @@ object TripTextParser {
             listOf(FARE_PREFIX_REGEX, FARE_SUFFIX_REGEX, FARE_ARS_PREFIX_REGEX).forEach { regex ->
                 regex.findAll(text).forEach { match ->
                     parseMoneyAmount(match.groupValues[1])?.let { amount ->
-                        if (amount > 0f) fares.add(amount)
+                        if (amount > 0f) {
+                            val prefixStart = (match.range.first - 2).coerceAtLeast(0)
+                            val nearPrefix = text.substring(prefixStart, match.range.first)
+                            if (nearPrefix.contains('+')) {
+                                surgeFares.add(amount)
+                            } else {
+                                fares.add(amount)
+                            }
+                        }
                     }
                 }
             }
@@ -582,7 +577,7 @@ object TripTextParser {
             }
         }
 
-        val tarifa = fares.maxOrNull() ?: return null
+        val tarifa = fares.maxOrNull() ?: surgeFares.maxOrNull() ?: return null
         val totalKm = distancesKm.sum()
         if (distancesKm.isEmpty() || totalKm <= 0f) return null
 
