@@ -39,6 +39,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleServicio: ImageButton
     private lateinit var tvServicioEstado: TextView
     private lateinit var tvServicioDetalle: TextView
+    private lateinit var tvContadoresDiag: TextView
+    private lateinit var tvEstadoPipeline: TextView
+    private lateinit var btnCompartirDiag: Button
+    private lateinit var btnLimpiarDiag: Button
     private lateinit var tvVersion: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +66,10 @@ class MainActivity : AppCompatActivity() {
         btnToggleServicio = findViewById(R.id.btnToggleServicio)
         tvServicioEstado = findViewById(R.id.tvServicioEstado)
         tvServicioDetalle = findViewById(R.id.tvServicioDetalle)
+        tvContadoresDiag = findViewById(R.id.tvContadoresDiag)
+        tvEstadoPipeline = findViewById(R.id.tvEstadoPipeline)
+        btnCompartirDiag = findViewById(R.id.btnCompartirDiag)
+        btnLimpiarDiag = findViewById(R.id.btnLimpiarDiag)
         tvVersion = findViewById(R.id.tvVersion)
 
         updateVersionLabel()
@@ -93,6 +101,18 @@ class MainActivity : AppCompatActivity() {
             shareDebugInfo()
         }
 
+        btnCompartirDiag.setOnClickListener {
+            shareFullDiagLog()
+        }
+
+        btnLimpiarDiag.setOnClickListener {
+            configManager.resetDiagnostics()
+            TripAccessibilityService.clearDiagLog(this)
+            updateDiagCounters()
+            updateDebugPanel()
+            Toast.makeText(this, "Contadores y log reiniciados", Toast.LENGTH_SHORT).show()
+        }
+
         btnToggleServicio.setOnClickListener {
             toggleDetector()
         }
@@ -121,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         updatePermissionIndicators()
         refreshToggleState()
+        updateDiagCounters()
         updateDebugPanel()
     }
 
@@ -271,13 +292,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateDiagCounters() {
+        val uberCount = configManager.uberEventsCount
+        val acceptCount = configManager.acceptWindowsCount
+        tvContadoresDiag.text =
+            "Eventos de Uber/DiDi recibidos: $uberCount\nVentanas con 'Aceptar': $acceptCount"
+        val pipeline = configManager.lastPipelineStatus
+        tvEstadoPipeline.text = if (pipeline.isBlank()) {
+            "Último estado: sin datos"
+        } else {
+            "Último estado: $pipeline"
+        }
+    }
+
+    private fun shareFullDiagLog() {
+        val logTail = TripAccessibilityService.readDiagLog(this, maxChars = 8000)
+        val snapshots = configManager.acceptSnapshots
+        val report = buildString {
+            append("=== SoyRentable Diagnóstico ===\n")
+            append("Eventos Uber/DiDi recibidos: ${configManager.uberEventsCount}\n")
+            append("Ventanas con 'Aceptar': ${configManager.acceptWindowsCount}\n")
+            append("Último estado: ${configManager.lastPipelineStatus.ifBlank { "sin datos" }}\n\n")
+            append("=== Snapshots con 'Aceptar' (clase y bounds) ===\n")
+            append(snapshots.ifBlank { "(ninguno capturado aún)" })
+            append("\n\n=== Log de eventos Uber/DiDi ===\n")
+            append(logTail.ifBlank { "(log vacío)" })
+        }
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "SoyRentable - diagnóstico de eventos")
+            putExtra(Intent.EXTRA_TEXT, report)
+        }
+        startActivity(Intent.createChooser(sendIntent, "Compartir log de diagnóstico"))
+    }
+
     private fun updateDebugPanel() {
         if (configManager.debugMode) {
             val info = configManager.lastDebugInfo
             val offerInfo = configManager.lastOfferDebugInfo
             val offerHistory = configManager.lastOfferHistory
+            val acceptSnapshots = configManager.acceptSnapshots
 
             val text = buildString {
+                if (acceptSnapshots.isNotBlank()) {
+                    append("Snapshots de ventanas con 'Aceptar' (clase y bounds):\n")
+                    append(acceptSnapshots.take(2500))
+                    append("\n\n")
+                }
                 append("Última captura:\n")
                 append(
                     if (info.isBlank()) {
