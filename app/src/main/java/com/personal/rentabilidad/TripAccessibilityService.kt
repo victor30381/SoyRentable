@@ -96,6 +96,9 @@ class TripAccessibilityService : AccessibilityService() {
                 }
             }
             val rideWindows = windowsTexts.filter { isRideApp(it.pkg) }
+            val esCambioDeVentana =
+                eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                    eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             val rideLogPorTiempo = rideWindows.isNotEmpty() &&
                 (System.currentTimeMillis() - lastDebugRideLogMs >= DEBUG_RIDE_LOG_INTERVAL_MS)
 
