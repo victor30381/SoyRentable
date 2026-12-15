@@ -42,10 +42,10 @@ android {
         minSdk = 26
         targetSdk = 34
 
-        // El versionCode tiene que subir en cada entrega. En CI se usa el número
-        // de corrida (+1) para que nunca se repita ni baje.
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 2
-        versionName = "1.8.7"
+        // La última versión pública (1.8.6) tiene versionCode 28.
+        // Mantener la numeración de Actions cuando sea superior a este piso.
+        versionCode = maxOf(29, System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 0)
+        versionName = "1.9.4"
     }
 
     signingConfigs {
@@ -63,6 +63,8 @@ android {
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
+            applicationIdSuffix = ".prueba190ocr"
+            versionNameSuffix = "-ocr"
             if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
         }
         getByName("release") {
@@ -94,6 +96,7 @@ if (!hasStableKey) {
 }
 
 dependencies {
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
 }

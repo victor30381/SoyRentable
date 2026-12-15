@@ -56,7 +56,6 @@ class OverlayService : Service() {
         val tarifa = intent.getFloatExtra(EXTRA_TARIFA, 0f)
         val kmTotales = intent.getFloatExtra(EXTRA_KM_TOTALES, 0f)
         val minutosTotales = intent.getFloatExtra(EXTRA_MINUTOS_TOTALES, 0f)
-        val gananciaNeta = intent.getFloatExtra(EXTRA_GANANCIA_NETA, 0f)
         val pesosKm = intent.getFloatExtra(EXTRA_PESOS_KM, 0f)
         val pesosHora = intent.getFloatExtra(EXTRA_PESOS_HORA, 0f)
         val statusName = intent.getStringExtra(EXTRA_STATUS) ?: ProfitabilityStatus.ROJO.name
@@ -70,13 +69,14 @@ class OverlayService : Service() {
             tarifa = tarifa,
             kmTotales = kmTotales,
             minutosTotales = minutosTotales,
-            gananciaNeta = gananciaNeta,
             pesosKm = pesosKm,
             pesosHora = pesosHora,
             status = status,
             kmRecogida = if (kmRecogida >= 0f) kmRecogida else null,
             excedeRecogida = excedeRecogida,
-            tieneTiempo = tieneTiempo
+            tieneTiempo = tieneTiempo,
+            autoDetected = intent.getBooleanExtra(EXTRA_AUTO_DETECTED, false),
+            ocrDetected = intent.getBooleanExtra(EXTRA_OCR_DETECTED, false)
         )
 
         return START_NOT_STICKY
@@ -129,13 +129,14 @@ class OverlayService : Service() {
         tarifa: Float,
         kmTotales: Float,
         minutosTotales: Float,
-        gananciaNeta: Float,
         pesosKm: Float,
         pesosHora: Float,
         status: ProfitabilityStatus,
         kmRecogida: Float?,
         excedeRecogida: Boolean,
-        tieneTiempo: Boolean
+        tieneTiempo: Boolean,
+        autoDetected: Boolean,
+        ocrDetected: Boolean
     ) {
         handler.removeCallbacks(autoDismissRunnable)
         removeOverlay()
@@ -182,7 +183,6 @@ class OverlayService : Service() {
 
         val kmText = String.format(Locale("es", "AR"), "%.1f", kmTotales)
         val partes = mutableListOf(
-            "Neto: ${formatCurrency(gananciaNeta)}",
             "$kmText km"
         )
         if (tieneTiempo) {
@@ -227,6 +227,13 @@ class OverlayService : Service() {
             windowManager.addView(view, params)
         }.isSuccess
 
+        if (ocrDetected) {
+            configManager.ocrOverlayResult = if (added) "ANDROID_AGREGÓ_LA_VENTANA" else "ANDROID_RECHAZÓ_LA_VENTANA"
+        }
+        if (autoDetected) {
+            configManager.lastPipelineStatus = if (added) "OVERLAY_AGREGADO" else "ANDROID_NO_ADMITIO_OVERLAY"
+        }
+
         if (!added) {
             overlayView = null
             stopSelf()
@@ -246,17 +253,18 @@ class OverlayService : Service() {
 
     private fun formatCurrency(value: Float): String {
         val nf = NumberFormat.getIntegerInstance(Locale("es", "AR"))
-        return "$ ${nf.format(value.toLong())}"
+        return "$ ${nf.format(value.toDouble())}"
     }
 
     companion object {
         private const val CHANNEL_ID = "soy_rentable_overlay_channel"
         private const val NOTIFICATION_ID = 1001
 
+        const val EXTRA_OCR_DETECTED = "extra_ocr_detected"
+        const val EXTRA_AUTO_DETECTED = "extra_auto_detected"
         const val EXTRA_TARIFA = "extra_tarifa"
         const val EXTRA_KM_TOTALES = "extra_km_totales"
         const val EXTRA_MINUTOS_TOTALES = "extra_minutos_totales"
-        const val EXTRA_GANANCIA_NETA = "extra_ganancia_neta"
         const val EXTRA_PESOS_KM = "extra_pesos_km"
         const val EXTRA_PESOS_HORA = "extra_pesos_hora"
         const val EXTRA_STATUS = "extra_status"

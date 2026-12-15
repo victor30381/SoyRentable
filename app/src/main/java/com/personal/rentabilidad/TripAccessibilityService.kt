@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.SimpleDateFormat
@@ -32,22 +33,29 @@ class TripAccessibilityService : AccessibilityService() {
     private var isPollingActive: Boolean = false
     private var lastEventType: Int = 0
     private var lastEventPkg: String? = null
+    private var pendingRideEvent: RideEventSample? = null
+    private var lastSkipReason: String? = null
+    private var lastSkipLoggedAt = 0L
+
+    private data class RideEventSample(val pkg: String, val eventType: Int, val texts: List<String>)
 
     private val trailingScanRunnable = Runnable {
         if (!configManager.detectorEnabled) return@Runnable
         lastScanMs = System.currentTimeMillis()
+        val sample = pendingRideEvent
+        pendingRideEvent = null
         scanWindows(
             source = "TRAILING_SCAN",
-            eventType = lastEventType,
-            eventPkg = lastEventPkg,
-            eventSourceTexts = emptyList()
+            eventType = sample?.eventType ?: lastEventType,
+            eventPkg = sample?.pkg ?: lastEventPkg,
+            eventSourceTexts = sample?.texts.orEmpty()
         )
     }
 
     private val pollRunnable = object : Runnable {
         override fun run() {
             isPollingActive = false
-            if (!configManager.detectorEnabled) return
+            if (!USE_LEGACY_TEXT_DETECTOR || !configManager.detectorEnabled) return
             lastScanMs = System.currentTimeMillis()
             scanWindows(
                 source = "POLL_SCAN",
@@ -60,6 +68,7 @@ class TripAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        connectedService = this
         Log.i(TAG, "Servicio de accesibilidad SoyRentable conectado")
     }
 
@@ -70,7 +79,8 @@ class TripAccessibilityService : AccessibilityService() {
         val eventType = event.eventType
         if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         ) {
             return
         }
@@ -85,8 +95,8 @@ class TripAccessibilityService : AccessibilityService() {
             configManager.uberEventsCount = configManager.uberEventsCount + 1
         }
 
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            eventPkg != null && !isRideEventPkg
+        if ((eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) && !isRideEventPkg
         ) {
             return
         }
@@ -98,20 +108,27 @@ class TripAccessibilityService : AccessibilityService() {
         val deltaMs = nowMs - lastScanMs
         if (deltaMs < DEBOUNCE_DELAY_MS) {
             // Debounce con trailing: reprogramar para escanear al terminar la ráfaga.
+            if (isRideEventPkg && eventPkg != null) {
+                val texts = collectFromEventSource(event)
+                // Guardar una muestra, sin combinar textos de eventos o tarjetas diferentes.
+                if (texts.isNotEmpty()) pendingRideEvent = RideEventSample(eventPkg, eventType, texts)
+            }
             mainHandler.removeCallbacks(trailingScanRunnable)
-            mainHandler.postDelayed(trailingScanRunnable, DEBOUNCE_DELAY_MS)
+            mainHandler.postDelayed(trailingScanRunnable, (DEBOUNCE_DELAY_MS - deltaMs).coerceIn(1L, DEBOUNCE_DELAY_MS))
             return
         }
 
         mainHandler.removeCallbacks(trailingScanRunnable)
         lastScanMs = nowMs
 
-        val sourceTexts = if (eventPkg != packageName) {
-            collectFromEventSource(event)
+        val pending = pendingRideEvent
+        pendingRideEvent = null
+        val sourceTexts = if (isRideEventPkg) collectFromEventSource(event) else emptyList()
+        if (sourceTexts.isEmpty() && pending != null && pending.pkg == eventPkg) {
+            scanWindows("EVENT", pending.eventType, pending.pkg, pending.texts)
         } else {
-            emptyList()
+            scanWindows("EVENT", eventType, eventPkg, sourceTexts)
         }
-        scanWindows("EVENT", eventType, eventPkg, sourceTexts)
     }
 
     private fun scanWindows(
@@ -121,6 +138,7 @@ class TripAccessibilityService : AccessibilityService() {
         eventSourceTexts: List<String>
     ) {
         val isRideEventPkg = eventPkg != null && isRideApp(eventPkg)
+        if (ImageOfferService.running) return
 
         // Se leen TODAS las ventanas (la ventana activa puede ser el modal).
         val windowsTexts = collectTextsPerWindow().toMutableList()
@@ -157,7 +175,7 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         for (rw in rideWindowsAll) {
-            if (containsAcceptKeyword(rw.texts)) {
+            if (configManager.debugMode && containsAcceptKeyword(rw.texts)) {
                 configManager.acceptWindowsCount = configManager.acceptWindowsCount + 1
                 val snapshot = formatAcceptSnapshot(eventType, eventPkg, rw)
                 appendAcceptSnapshot(snapshot)
@@ -203,14 +221,16 @@ class TripAccessibilityService : AccessibilityService() {
                 )
             }
         }
-        if (windowsTexts.isEmpty()) return
+        if (totalRideTextNodes == 0) {
+            if (isRideEventPkg && source != "POLL_SCAN") noteDetectionState("UBER_DIDI_SIN_TEXTO")
+            return
+        }
 
-        val allTexts = windowsTexts.flatMap { it.texts }
-        if (allTexts.isEmpty()) return
+        val allTexts = rideWindowsAll.flatMap { it.texts }
 
         if (configManager.debugMode) {
             val joined = allTexts.joinToString(" | ")
-            Log.d(TAG, "Textos extraídos (${event.packageName}): $joined")
+            Log.d(TAG, "Textos extraídos (${eventPkg ?: "null"}): $joined")
             // Solo pisar la última captura si el evento involucra a Uber/DiDi.
             if (windowsTexts.any { isRideApp(it.pkg) }) {
                 configManager.lastDebugInfo = "[${eventPkg ?: "null"}] $joined"
@@ -224,27 +244,17 @@ class TripAccessibilityService : AccessibilityService() {
             if (isIgnoredPackage(windowText.pkg)) continue
             if (!isRideApp(windowText.pkg)) continue
 
-            // Priorizar el subárbol anclado al botón "Aceptar"/"Seleccionar"/"Accept".
-            val textsToParse = if (windowText.modalTexts.isNotEmpty()) {
-                windowText.modalTexts
-            } else if (containsAcceptKeyword(windowText.texts)) {
-                windowText.texts
-            } else {
-                continue
-            }
-
+            val textsToParse = windowText.modalTexts.ifEmpty { windowText.texts }
             val hasDistance = textsToParse.any { TripTextParser.containsDistance(it) }
-            var trip = TripTextParser.parse(textsToParse)
-
-            // Si el monto y el "ARS" vienen en nodos separados, unirlos con
-            // espacio permite detectarlos como "2.505 ARS".
-            if (trip == null && hasDistance) {
-                trip = TripTextParser.parse(listOf(textsToParse.joinToString(" ")))
-            }
+            val trip = OfferCardDetector.detect(
+                windowText.texts, windowText.modalTexts, windowText.pkg == UBER_PACKAGE
+            )
 
             val joined = textsToParse.joinToString(" | ")
 
-            if (offerDebug == null && hasDistance) {
+            if (offerDebug == null && hasDistance &&
+                (trip != null || windowText.modalTexts.isNotEmpty() || OfferCardDetector.hasOfferHint(windowText.texts))
+            ) {
                 val summary = if (trip == null) {
                     "SIN PARSEAR (falta tarifa o km)"
                 } else {
@@ -272,14 +282,13 @@ class TripAccessibilityService : AccessibilityService() {
 
         val trip = parsedTrip
         if (trip == null) {
-            if (rideWindowsAll.any { containsAcceptKeyword(it.texts) }) {
-                val msg = "${nowTimestampMs()} | PARSER_NULL en ventana con Aceptar"
-                configManager.lastPipelineStatus = msg
-                appendDiagLog(msg)
+            if (rideWindowsAll.any { it.modalTexts.isNotEmpty() || OfferCardDetector.hasOfferHint(it.texts) }) {
+                noteDetectionState("OFERTA_VISIBLE_DATOS_INSUFICIENTES")
             }
             return
         }
 
+        lastSkipReason = null
         val tripKey = "${trip.tarifa}|${trip.kmTotales}|${trip.minutosTotales}|${trip.kmRecogida}"
         val now = System.currentTimeMillis()
         if (tripKey == lastTriggerTripKey &&
@@ -307,12 +316,12 @@ class TripAccessibilityService : AccessibilityService() {
         )
 
         val intent = Intent(this, OverlayService::class.java).apply {
+            putExtra(OverlayService.EXTRA_AUTO_DETECTED, true)
             putExtra(OverlayService.EXTRA_TARIFA, result.tarifa)
             putExtra(OverlayService.EXTRA_KM_TOTALES, result.kmTotales)
             putExtra(OverlayService.EXTRA_MINUTOS_TOTALES, result.minutosTotales)
-            putExtra(OverlayService.EXTRA_GANANCIA_NETA, result.gananciaNeta)
-            putExtra(OverlayService.EXTRA_PESOS_KM, result.pesosPorKmNeto)
-            putExtra(OverlayService.EXTRA_PESOS_HORA, result.pesosPorHoraNeto)
+            putExtra(OverlayService.EXTRA_PESOS_KM, result.pesosPorKm)
+            putExtra(OverlayService.EXTRA_PESOS_HORA, result.pesosPorHora)
             putExtra(OverlayService.EXTRA_STATUS, result.status.name)
             putExtra(OverlayService.EXTRA_KM_RECOGIDA, result.kmRecogida ?: -1f)
             putExtra(OverlayService.EXTRA_EXCEDE_RECOGIDA, result.excedeMaxRecogida)
@@ -321,7 +330,7 @@ class TripAccessibilityService : AccessibilityService() {
 
         try {
             ContextCompat.startForegroundService(this, intent)
-            val msg = "${nowTimestampMs()} | OVERLAY_OK tarifa=${trip.tarifa} km=${trip.kmTotales} min=${trip.minutosTotales}"
+            val msg = "${nowTimestampMs()} | OFERTA_LEIDA_OVERLAY_SOLICITADO"
             configManager.lastPipelineStatus = msg
             appendDiagLog(msg)
         } catch (t: Throwable) {
@@ -332,6 +341,16 @@ class TripAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun noteDetectionState(reason: String) {
+        val now = System.currentTimeMillis()
+        if (reason == lastSkipReason && now - lastSkipLoggedAt < 2_000L) return
+        lastSkipReason = reason
+        lastSkipLoggedAt = now
+        val msg = "${nowTimestampMs()} | $reason"
+        configManager.lastPipelineStatus = msg
+        appendDiagLog(msg)
+    }
+
     override fun onInterrupt() {
         Log.w(TAG, "Servicio de accesibilidad interrumpido")
         stopTimers()
@@ -339,12 +358,15 @@ class TripAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         stopTimers()
+        if (connectedService === this) connectedService = null
+        stopService(Intent(this, ImageOfferService::class.java))
         super.onDestroy()
     }
 
     private fun stopTimers() {
         mainHandler.removeCallbacks(trailingScanRunnable)
         mainHandler.removeCallbacks(pollRunnable)
+        pendingRideEvent = null
         isPollingActive = false
     }
 
@@ -393,21 +415,13 @@ class TripAccessibilityService : AccessibilityService() {
                 val root = window.root ?: continue
                 try {
                     val pkg = root.packageName?.toString().orEmpty()
-                    if (isIgnoredPackage(pkg)) continue
-
-                    val ventanaActiva = window.isActive || window.isFocused
-                    val esRide = isRideApp(pkg)
-                    val esVentanaSistema = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
-                    if (!esRide && !ventanaActiva && !esVentanaSistema && !configManager.debugMode) continue
-
-                    if (esRide || ventanaActiva) {
-                        root.refresh()
-                    }
+                    if (!isRideApp(pkg)) continue
+                    root.refresh()
 
                     val texts = mutableListOf<String>()
-                    val nodes = if (esRide) mutableListOf<NodeDebugInfo>() else null
+                    val nodes = if (configManager.debugMode) mutableListOf<NodeDebugInfo>() else null
                     collectAllTexts(root, texts, nodes)
-                    val modalTexts = if (esRide && texts.isNotEmpty()) {
+                    val modalTexts = if (texts.isNotEmpty()) {
                         extractAnchoredModalTexts(root)
                     } else {
                         emptyList()
@@ -423,7 +437,6 @@ class TripAccessibilityService : AccessibilityService() {
                         }
                         append(" textos=${texts.size}")
                         if (modalTexts.isNotEmpty()) append(" modalTextos=${modalTexts.size}")
-                        if (!esRide) append(" (otra app)")
                     }
                     result.add(
                         WindowTexts(pkg, texts, info, window.isActive, window.isFocused, nodes.orEmpty(), modalTexts)
@@ -439,18 +452,17 @@ class TripAccessibilityService : AccessibilityService() {
         }
 
         // Respaldo si windows vino vacío o no trajo ninguna ventana de app/ride.
-        if (result.none { isRideApp(it.pkg) || it.isActive }) {
+        if (result.none { it.texts.isNotEmpty() }) {
             val root = rootInActiveWindow
             if (root != null) {
                 try {
                     root.refresh()
                     val pkg = root.packageName?.toString().orEmpty()
-                    if (!isIgnoredPackage(pkg)) {
+                    if (isRideApp(pkg)) {
                         val texts = mutableListOf<String>()
-                        val esRide = isRideApp(pkg)
-                        val nodes = if (esRide) mutableListOf<NodeDebugInfo>() else null
+                        val nodes = if (configManager.debugMode) mutableListOf<NodeDebugInfo>() else null
                         collectAllTexts(root, texts, nodes)
-                        val modalTexts = if (esRide && texts.isNotEmpty()) {
+                        val modalTexts = if (texts.isNotEmpty()) {
                             extractAnchoredModalTexts(root)
                         } else {
                             emptyList()
@@ -484,6 +496,8 @@ class TripAccessibilityService : AccessibilityService() {
         event.text.forEach { cs ->
             cs?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in out }?.let { out.add(it) }
         }
+        event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in out }
+            ?.let { out.add(it) }
         val source = event.source
         if (source != null) {
             try {
@@ -583,7 +597,8 @@ class TripAccessibilityService : AccessibilityService() {
                 break
             }
 
-            val parent = runCatching { current.parent }.getOrNull()
+            val node = current
+            val parent = runCatching { node.parent }.getOrNull()
             if (current !== root) {
                 @Suppress("DEPRECATION")
                 current.recycle()
@@ -625,22 +640,9 @@ class TripAccessibilityService : AccessibilityService() {
         return if (matchesOwn) AccessibilityNodeInfo.obtain(node) else null
     }
 
-    private fun isAcceptActionText(value: String): Boolean =
-        value.equals("Aceptar", ignoreCase = true) ||
-            value.equals("Seleccionar", ignoreCase = true) ||
-            value.equals("Accept", ignoreCase = true) ||
-            value.contains("Aceptar", ignoreCase = true) ||
-            value.contains("Seleccionar", ignoreCase = true) ||
-            value.contains("Accept", ignoreCase = true) ||
-            value.contains("Me interesa", ignoreCase = true) ||
-            value.contains("Confirmar", ignoreCase = true)
+    private fun isAcceptActionText(value: String): Boolean = OfferCardDetector.isAcceptActionText(value)
 
-    private fun containsAcceptKeyword(texts: List<String>): Boolean =
-        texts.any {
-            it.contains("Aceptar", ignoreCase = true) ||
-                it.contains("Seleccionar", ignoreCase = true) ||
-                it.contains("Accept", ignoreCase = true)
-        }
+    private fun containsAcceptKeyword(texts: List<String>): Boolean = texts.any(::isAcceptActionText)
 
     private fun formatAcceptSnapshot(
         eventType: Int,
@@ -783,6 +785,19 @@ class TripAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private var connectedService: TripAccessibilityService? = null
+        internal fun uberInForeground(): Boolean =
+            runCatching {
+                val service = connectedService ?: return@runCatching false
+                val applications = service.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                val focused = applications.filter { it.isFocused }
+                if (focused.size > 1) return@runCatching false
+                val focusedPackage = focused.singleOrNull()?.root?.packageName?.toString()
+                val activePackage = service.rootInActiveWindow?.packageName?.toString()
+                (focusedPackage ?: activePackage) == UBER_PACKAGE
+            }.getOrDefault(false)
+
+        private const val USE_LEGACY_TEXT_DETECTOR = false
         private const val TAG = "SoyRentableA11y"
         private const val COOLDOWN_MS = 4000L
         private const val DEBOUNCE_DELAY_MS = 120L

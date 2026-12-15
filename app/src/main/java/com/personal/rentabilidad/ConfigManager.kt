@@ -19,10 +19,6 @@ class ConfigManager(context: Context) {
         get() = prefs.getFloat(KEY_MIN_PESOS_HORA, DEFAULT_MIN_PESOS_HORA)
         set(value) = prefs.edit().putFloat(KEY_MIN_PESOS_HORA, value).apply()
 
-    var costoKm: Float
-        get() = prefs.getFloat(KEY_COSTO_KM, DEFAULT_COSTO_KM)
-        set(value) = prefs.edit().putFloat(KEY_COSTO_KM, value).apply()
-
     var duracionOverlaySeg: Int
         get() = prefs.getInt(KEY_DURACION_OVERLAY_SEG, DEFAULT_DURACION_OVERLAY_SEG)
         set(value) = prefs.edit().putInt(KEY_DURACION_OVERLAY_SEG, value).apply()
@@ -94,8 +90,18 @@ class ConfigManager(context: Context) {
         get() = prefs.getString(KEY_LAST_PIPELINE_STATUS, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_PIPELINE_STATUS, value).apply()
 
+    var ocrSessionReport: String
+        get() = prefs.getString("ocr_session_report", "").orEmpty()
+        set(value) = prefs.edit().putString("ocr_session_report", value).apply()
+
+    var ocrOverlayResult: String
+        get() = prefs.getString("ocr_overlay_result", "").orEmpty()
+        set(value) = prefs.edit().putString("ocr_overlay_result", value).apply()
+
     fun resetDiagnostics() {
         prefs.edit()
+            .remove("ocr_session_report")
+            .remove("ocr_overlay_result")
             .putInt(KEY_UBER_EVENTS_COUNT, 0)
             .putInt(KEY_ACCEPT_WINDOWS_COUNT, 0)
             .putString(KEY_ACCEPT_SNAPSHOTS, "")
@@ -111,7 +117,6 @@ class ConfigManager(context: Context) {
     fun saveAll(
         minPesosKm: Float,
         minPesosHora: Float,
-        costoKm: Float,
         duracionOverlaySeg: Int,
         maxKmRecogida: Float = this.maxKmRecogida,
         debugMode: Boolean = this.debugMode
@@ -119,7 +124,6 @@ class ConfigManager(context: Context) {
         prefs.edit()
             .putFloat(KEY_MIN_PESOS_KM, minPesosKm)
             .putFloat(KEY_MIN_PESOS_HORA, minPesosHora)
-            .putFloat(KEY_COSTO_KM, costoKm)
             .putInt(KEY_DURACION_OVERLAY_SEG, duracionOverlaySeg)
             .putFloat(KEY_MAX_KM_RECOGIDA, maxKmRecogida)
             .putBoolean(KEY_DEBUG_MODE, debugMode)
@@ -131,7 +135,6 @@ class ConfigManager(context: Context) {
 
         const val KEY_MIN_PESOS_KM = "min_pesos_km"
         const val KEY_MIN_PESOS_HORA = "min_pesos_hora"
-        const val KEY_COSTO_KM = "costo_km"
         const val KEY_DURACION_OVERLAY_SEG = "duracion_overlay_seg"
         const val KEY_MAX_KM_RECOGIDA = "max_km_recogida"
         const val KEY_DEBUG_MODE = "debug_mode"
@@ -148,7 +151,6 @@ class ConfigManager(context: Context) {
 
         const val DEFAULT_MIN_PESOS_KM = 800f
         const val DEFAULT_MIN_PESOS_HORA = 12000f
-        const val DEFAULT_COSTO_KM = 150f
         const val DEFAULT_DURACION_OVERLAY_SEG = 6
         const val DEFAULT_MAX_KM_RECOGIDA = 3.0f
     }

@@ -1,82 +1,62 @@
 package com.personal.rentabilidad
 
-/**
- * Estado del semáforo de rentabilidad (solo Verde o Rojo).
- */
-enum class ProfitabilityStatus {
-    VERDE,
-    ROJO
-}
+enum class ProfitabilityStatus { VERDE, ROJO }
 
-/**
- * Resultado completo del cálculo de rentabilidad de un viaje.
- */
 data class ProfitResult(
     val tarifa: Float,
     val kmTotales: Float,
     val minutosTotales: Float,
-    val costoViaje: Float,
-    val gananciaNeta: Float,
-    val pesosPorKmNeto: Float,
-    val pesosPorHoraNeto: Float,
+    val pesosPorKm: Float,
+    val pesosPorHora: Float,
     val status: ProfitabilityStatus,
     val kmRecogida: Float? = null,
     val excedeMaxRecogida: Boolean = false,
     val tieneTiempo: Boolean = false
 )
 
-/**
- * Calculadora de rentabilidad neta por kilómetro y por hora.
- */
+/** Evalúa la tarifa ofrecida, sin aplicar deducciones. */
 object ProfitCalculator {
-
     fun calculate(
         tarifa: Float,
         kmTotales: Float,
         minutosTotales: Float,
         config: ConfigManager,
         kmRecogida: Float? = null
+    ): ProfitResult = evaluate(tarifa, kmTotales, minutosTotales, config.minPesosKm,
+        config.minPesosHora, config.maxKmRecogida, kmRecogida)
+
+    internal fun evaluate(
+        tarifa: Float,
+        kmTotales: Float,
+        minutosTotales: Float,
+        minPesosKm: Float,
+        minPesosHora: Float,
+        maxKmRecogida: Float,
+        kmRecogida: Float? = null
     ): ProfitResult {
-        val safeKm = if (kmTotales > 0f) kmTotales else 0.1f
-        val tieneTiempo = minutosTotales > 0f
-        val safeMin = if (tieneTiempo) minutosTotales else 1f
+        val fareValid = tarifa.isFinite() && tarifa > 0f
+        val hasDistance = kmTotales.isFinite() && kmTotales > 0f
+        val hasTime = minutosTotales.isFinite() && minutosTotales > 0f
+        val pickup = kmRecogida?.takeIf { it.isFinite() && it >= 0f }
+        val exceedsPickup = maxKmRecogida > 0f && pickup != null && pickup > maxKmRecogida
+        val byKm = if (fareValid && hasDistance) tarifa / kmTotales else 0f
+        val byHour = if (fareValid && hasTime) (tarifa / minutosTotales) * 60f else 0f
 
-        val costoViaje = safeKm * config.costoKm
-        val gananciaNeta = tarifa - costoViaje
-        val pesosPorKmNeto = gananciaNeta / safeKm
-        val pesosPorHoraNeto = if (tieneTiempo) {
-            (gananciaNeta / safeMin) * 60f
-        } else {
-            0f
-        }
-
-        val meetsKm = pesosPorKmNeto >= config.minPesosKm
-        // Si la oferta no informa duración, el mínimo por hora no se puede
-        // evaluar: se decide solo por $/km y por el máximo de recogida.
-        val meetsHora = !tieneTiempo || pesosPorHoraNeto >= config.minPesosHora
-
-        val excedeMaxRecogida = config.maxKmRecogida > 0f &&
-            kmRecogida != null &&
-            kmRecogida > config.maxKmRecogida
-
-        val status = if (!excedeMaxRecogida && meetsKm && meetsHora) {
-            ProfitabilityStatus.VERDE
-        } else {
-            ProfitabilityStatus.ROJO
-        }
-
+        // No se recomienda aceptar si no se pueden comprobar ambos mínimos.
+        val valid = fareValid && hasDistance && hasTime && !exceedsPickup &&
+            minPesosKm.isFinite() && minPesosHora.isFinite() && maxKmRecogida.isFinite() &&
+            minPesosKm > 0f && minPesosHora > 0f && maxKmRecogida >= 0f &&
+            byKm.isFinite() && byHour.isFinite() && byKm >= minPesosKm && byHour >= minPesosHora
         return ProfitResult(
-            tarifa = tarifa,
-            kmTotales = safeKm,
-            minutosTotales = if (tieneTiempo) safeMin else 0f,
-            costoViaje = costoViaje,
-            gananciaNeta = gananciaNeta,
-            pesosPorKmNeto = pesosPorKmNeto,
-            pesosPorHoraNeto = pesosPorHoraNeto,
-            status = status,
-            kmRecogida = kmRecogida,
-            excedeMaxRecogida = excedeMaxRecogida,
-            tieneTiempo = tieneTiempo
+            tarifa = if (fareValid) tarifa else 0f,
+            kmTotales = if (hasDistance) kmTotales else 0f,
+            minutosTotales = if (hasTime) minutosTotales else 0f,
+            pesosPorKm = byKm.takeIf(Float::isFinite) ?: 0f,
+            pesosPorHora = byHour.takeIf(Float::isFinite) ?: 0f,
+            status = if (valid) ProfitabilityStatus.VERDE else ProfitabilityStatus.ROJO,
+            kmRecogida = pickup,
+            excedeMaxRecogida = exceedsPickup,
+            tieneTiempo = hasTime
         )
     }
 }

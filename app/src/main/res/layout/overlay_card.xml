@@ -78,7 +78,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Neto: $ 3.750  •  5,0 km  •  16 min"
+            android:text="5,0 km  •  16 min"
             android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>
