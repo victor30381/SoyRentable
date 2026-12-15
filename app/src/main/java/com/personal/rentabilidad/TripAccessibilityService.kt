@@ -149,27 +149,6 @@ class TripAccessibilityService : AccessibilityService() {
         val allTexts = windowsTexts.flatMap { it.texts }
         if (allTexts.isEmpty()) return
 
-        val rideWindowsAll = windowsTexts.filter { isRideApp(it.pkg) }
-        val totalRideTextNodes = rideWindowsAll.sumOf { it.texts.size }
-        if (isRideEventPkg || rideWindowsAll.isNotEmpty()) {
-            if (!isRideEventPkg) {
-                configManager.uberEventsCount = configManager.uberEventsCount + 1
-            }
-            appendDiagLog(
-                "${nowTimestampMs()} | ${eventTypeName(eventType)} | pkg=${eventPkg ?: "null"} | " +
-                    "ventanasRide=${rideWindowsAll.size} | nodosTexto=$totalRideTextNodes"
-            )
-        }
-
-        for (rw in rideWindowsAll) {
-            if (containsAcceptKeyword(rw.texts)) {
-                configManager.acceptWindowsCount = configManager.acceptWindowsCount + 1
-                val snapshot = formatAcceptSnapshot(eventType, eventPkg, rw)
-                appendAcceptSnapshot(snapshot)
-                appendDiagLog("SNAPSHOT_ACEPTAR\n$snapshot")
-            }
-        }
-
         if (configManager.debugMode) {
             val joined = allTexts.joinToString(" | ")
             Log.d(TAG, "Textos extraídos (${event.packageName}): $joined")
