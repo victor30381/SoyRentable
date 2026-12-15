@@ -633,9 +633,12 @@ class TripAccessibilityService : AccessibilityService() {
 
         fun readDiagLog(context: Context, maxChars: Int = 8000): String = runCatching {
             val file = File(context.filesDir, DIAG_LOG_FILE)
-            if (!file.exists()) return ""
-            val content = file.readText()
-            if (content.length <= maxChars) content else "...\n" + content.takeLast(maxChars)
+            if (!file.exists()) {
+                ""
+            } else {
+                val content = file.readText()
+                if (content.length <= maxChars) content else "...\n" + content.takeLast(maxChars)
+            }
         }.getOrDefault("")
 
         fun clearDiagLog(context: Context) {
