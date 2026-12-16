@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -76,7 +77,8 @@ class OverlayService : Service() {
             excedeRecogida = excedeRecogida,
             tieneTiempo = tieneTiempo,
             autoDetected = intent.getBooleanExtra(EXTRA_AUTO_DETECTED, false),
-            ocrDetected = intent.getBooleanExtra(EXTRA_OCR_DETECTED, false)
+            ocrDetected = intent.getBooleanExtra(EXTRA_OCR_DETECTED, false),
+            ocrSampleTime = intent.getLongExtra(EXTRA_OCR_SAMPLE_TIME, 0L)
         )
 
         return START_NOT_STICKY
@@ -136,7 +138,8 @@ class OverlayService : Service() {
         excedeRecogida: Boolean,
         tieneTiempo: Boolean,
         autoDetected: Boolean,
-        ocrDetected: Boolean
+        ocrDetected: Boolean,
+        ocrSampleTime: Long
     ) {
         handler.removeCallbacks(autoDismissRunnable)
         removeOverlay()
@@ -228,7 +231,12 @@ class OverlayService : Service() {
         }.isSuccess
 
         if (ocrDetected) {
-            configManager.ocrOverlayResult = if (added) "ANDROID_AGREGÓ_LA_VENTANA" else "ANDROID_RECHAZÓ_LA_VENTANA"
+            val elapsed = SystemClock.elapsedRealtime() - ocrSampleTime
+            configManager.ocrOverlayResult = when {
+                !added -> "ANDROID_RECHAZÓ_LA_VENTANA"
+                ocrSampleTime > 0L && elapsed >= 0L -> "ANDROID_AGREGÓ_LA_VENTANA (lectura a cartel: ${elapsed} ms)"
+                else -> "ANDROID_AGREGÓ_LA_VENTANA"
+            }
         }
         if (autoDetected) {
             configManager.lastPipelineStatus = if (added) "OVERLAY_AGREGADO" else "ANDROID_NO_ADMITIO_OVERLAY"
@@ -261,6 +269,7 @@ class OverlayService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         const val EXTRA_OCR_DETECTED = "extra_ocr_detected"
+        const val EXTRA_OCR_SAMPLE_TIME = "extra_ocr_sample_time"
         const val EXTRA_AUTO_DETECTED = "extra_auto_detected"
         const val EXTRA_TARIFA = "extra_tarifa"
         const val EXTRA_KM_TOTALES = "extra_km_totales"

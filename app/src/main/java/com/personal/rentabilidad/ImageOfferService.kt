@@ -40,13 +40,14 @@ class ImageOfferService : Service() {
     private var released = false
     private var working = false
     private var visible = true
-    private var lastFrame = 0L
+    private val cadence = ImageScanCadence()
+    private var framePending = false
     private var lastOffer: ImageOffer? = null
     private var lastOfferedAt = 0L
     private val diagnostics = ImageScanDiagnostics()
     private var lastReport = 0L
     private var retryPending = false
-    private val retryFrame = Runnable { retryPending = false; reader?.let(::onImage) }
+    private val retryFrame = Runnable { retryPending = false; readPendingFrame() }
     private var pixels: java.nio.ByteBuffer? = null
 
     private val callbacks = object : MediaProjection.Callback() {
@@ -128,6 +129,7 @@ class ImageOfferService : Service() {
             next.close()
             throw e
         }
+        framePending = false
         previous?.close()
     }
 
@@ -143,14 +145,27 @@ class ImageOfferService : Service() {
 
     private fun onImage(source: ImageReader) {
         if (released || source !== reader) return
+        framePending = true
+        readPendingFrame()
+    }
+
+    private fun readPendingFrame() {
+        if (released || !running || !framePending || working) return
+        val source = reader ?: return
         val now = SystemClock.elapsedRealtime()
-        if (working || now - lastFrame < 450L) {
-            if (!retryPending) { retryPending = true; ui.postDelayed(retryFrame, 450L) }
+        val wait = cadence.waitMs(now)
+        if (wait > 0L) {
+            if (!retryPending) {
+                retryPending = true
+                ui.postDelayed(retryFrame, wait)
+            }
             return
         }
         ui.removeCallbacks(retryFrame)
         retryPending = false
+        framePending = false
         val image = try { source.acquireLatestImage() } catch (_: IllegalStateException) { null } ?: return
+        cadence.sampledAt(now)
         val bitmap = try {
             diagnostics.frames++
             if (!running || !visible || !TripAccessibilityService.uberInForeground()) {
@@ -158,7 +173,6 @@ class ImageOfferService : Service() {
                 saveReport()
                 return
             }
-            lastFrame = now
             diagnostics.uberFrames++
             saveReport()
             toBitmap(image)
@@ -184,14 +198,18 @@ class ImageOfferService : Service() {
                         if (offer != null) {
                             diagnostics.offers++
                             note("OCR_OFERTA_COMPLETA")
-                            show(offer)
+                            show(offer, now)
                         } else {
                             note(if (lines.isEmpty()) "OCR_SIN_TEXTO" else "OCR_SIN_OFERTA_COMPLETA")
                         }
                     }
                 }
                 .addOnFailureListener { if (!released) { diagnostics.errors++; note("OCR_ERROR_LECTURA", always = true) } }
-                .addOnCompleteListener { bitmap.recycle(); working = false }
+                .addOnCompleteListener {
+                    bitmap.recycle()
+                    working = false
+                    readPendingFrame()
+                }
         } catch (_: RuntimeException) {
             bitmap.recycle()
             working = false
@@ -202,27 +220,40 @@ class ImageOfferService : Service() {
 
     private fun toBitmap(image: Image): Bitmap {
         val plane = image.planes[0]
-        val padded = plane.rowStride / plane.pixelStride
-        // The final row may omit its trailing padding. Copy visible bytes row-by-row.
-        val capacity = image.width * image.height * 4
-        val packed = pixels?.takeIf { it.capacity() == capacity }
-            ?: java.nio.ByteBuffer.allocateDirect(capacity).also { pixels = it }
-        packed.clear()
-        val bytes = plane.buffer
         val rowBytes = image.width * 4
-        check(plane.pixelStride == 4 && padded >= image.width)
-        for (y in 0 until image.height) {
-            val start = y * plane.rowStride
-            val row = bytes.duplicate().apply { position(start); limit(start + rowBytes) }
-            packed.put(row)
+        check(plane.pixelStride == 4 && plane.rowStride >= rowBytes)
+        val bytes = plane.buffer.duplicate()
+        val limit = bytes.limit()
+        val capacity = rowBytes * image.height
+        val source = if (plane.rowStride == rowBytes && limit >= capacity) {
+            bytes.position(0)
+            bytes
+        } else {
+            // The final row may omit its trailing padding; reuse one view for all rows.
+            val packed = pixels?.takeIf { it.capacity() == capacity }
+                ?: java.nio.ByteBuffer.allocateDirect(capacity).also { pixels = it }
+            packed.clear()
+            for (y in 0 until image.height) {
+                val start = y * plane.rowStride
+                bytes.limit(limit)
+                bytes.position(start)
+                bytes.limit(start + rowBytes)
+                packed.put(bytes)
+            }
+            packed.rewind()
+            packed
         }
-        packed.rewind()
-        return Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888).also {
-            it.copyPixelsFromBuffer(packed)
+        return Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            try {
+                bitmap.copyPixelsFromBuffer(source)
+            } catch (e: RuntimeException) {
+                bitmap.recycle()
+                throw e
+            }
         }
     }
 
-    private fun show(offer: ImageOffer) {
+    private fun show(offer: ImageOffer, sampledAt: Long) {
         val now = SystemClock.elapsedRealtime()
         if (offer == lastOffer && now - lastOfferedAt < 12_000) return
         if (!Settings.canDrawOverlays(this)) { note("OCR_SIN_PERMISO_VENTANA"); return }
@@ -230,6 +261,7 @@ class ImageOfferService : Service() {
         val overlay = Intent(this, OverlayService::class.java).apply {
             putExtra(OverlayService.EXTRA_AUTO_DETECTED, true)
             putExtra(OverlayService.EXTRA_OCR_DETECTED, true)
+            putExtra(OverlayService.EXTRA_OCR_SAMPLE_TIME, sampledAt)
             putExtra(OverlayService.EXTRA_TARIFA, result.tarifa)
             putExtra(OverlayService.EXTRA_KM_TOTALES, result.kmTotales)
             putExtra(OverlayService.EXTRA_MINUTOS_TOTALES, result.minutosTotales)
@@ -297,6 +329,7 @@ class ImageOfferService : Service() {
             saveReport(force = true)
         }
         released = true
+        framePending = false
         ui.removeCallbacks(retryFrame)
         val hadScanner = running
         running = false

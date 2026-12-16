@@ -42,10 +42,10 @@ android {
         minSdk = 26
         targetSdk = 34
 
-        // La última versión pública (1.8.6) tiene versionCode 28.
+        // La versión pública 1.9.4 tiene versionCode 30.
         // Mantener la numeración de Actions cuando sea superior a este piso.
-        versionCode = maxOf(29, System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 0)
-        versionName = "1.9.4"
+        versionCode = maxOf(31, System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 0)
+        versionName = "1.9.5"
     }
 
     signingConfigs {
